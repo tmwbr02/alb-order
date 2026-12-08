@@ -5,8 +5,10 @@
 ## 文件
 | 文件 | 用途 |
 |---|---|
-| `index.html`（= `xlb-standalone.html`） | 整个程式，单一文件。放到 GitHub Pages 就能用，也可「加入主画面」当 App 用（PWA）。 |
-| `manifest.json`、`sw.js`、`icon-*.png` | 让它能安装成 App（PWA）。 |
+| `index.html`（= `xlb-standalone.html`） | **使用者端**：点餐、出餐、出餐看板、客人扫码。单一文件，放到 GitHub Pages 就能用，也可「加入主画面」当 App 用（PWA）。 |
+| `admin.html` | **后台端**：另一个 App，独立登入（店家代码 + 管理者密码）。菜单、统计、店家设置、语音点单训练（店家特殊用语）、方案。**由 `build.py` 自动产生，不要直接改。** |
+| `build.py` | 只改 `index.html`，再执行 `python3 build.py`，就会产生 `admin.html` 和 `xlb-standalone.html`。 |
+| `manifest.json`、`manifest-admin.json`、`sw.js`、`icon-*.png` | 让两个端各自能安装成 App（PWA）。 |
 | `firestore.rules` | Firestore 安全规则：员工设备与客人分开授权（需要先开启 Firebase 匿名登录）。 |
 | `host/` | 「电脑当主机」版：没有外网时，电脑 + 店内 WiFi 就能用（见 `host/使用说明.txt`）。 |
 
@@ -14,6 +16,29 @@
 1. 仓库 **Settings → Pages**，Source 选 `main` 分支、`/ (root)`，储存。
 2. 约 1 分钟后网址是 `https://<你的帐号>.github.io/alb-order/`。
 3. 在 Firebase 控制台 → Authentication → 登录方式，开启「匿名」。**先做这一步**，再到 Firestore → 规则，贴上 `firestore.rules` 的内容并发布。
+
+## 两个 App：使用者端与后台端
+- **使用者端**（`index.html`）：员工的点餐、出餐、出餐看板都用这一个 App 登入。首页的「后台端」只是连到后台端的入口。
+- **后台端**（`admin.html`，网址 `…/alb-order/admin.html`）：店家负责人用。先输入店家代码，再输入管理者密码。
+- 两个端用同一份程序（`APP_FILE_ROLE` 决定是哪一端），资料完全共用；客人 QR 码和看板网址一律指向使用者端。
+- Claude 里打开的版本两者合一（Claude 没办法开第二个网址）。「电脑当主机」版（`host/`）还没拆开。
+
+## 免费版与进阶版（订阅）
+后台端 →「方案」可以随时切换（现在是试用，不收费），这家店所有设备几秒内一起改变。
+| 功能 | 免费版 | 进阶版 |
+|---|---|---|
+| 点餐、出餐、出餐看板、客人排队扫码 | ✓ | ✓ |
+| 菜单品项 | 最多 15 个 | 不限 |
+| 统计 | 今天、昨天 | 再加近 7 天、2 周、1 个月、自订 |
+| 桌位 QR 码 | — | ✓ |
+| 语音点单、语音点单训练 | — | ✓ |
+| 语音播报新单、喊号出餐 | — | ✓ |
+| 店家风格 | 预设 | 多种 |
+| 预计等候自动校正 | — | ✓ |
+
+- 方案存在 `config/shop` 的 `plan`（`free`／`pro`）。没有这个栏位的旧店家算进阶版；新建立的店预设免费版。
+- 进阶功能的按钮在程序里标了 `data-pro="功能名称"`，免费版按下只会跳出说明。要调整哪些功能收费，改这些标记和 `PLAN_ROWS` 即可。
+- 目前任何员工设备都能改 `plan`，只适合试用。正式收费前要改成由 App Store／Google Play 订阅结果（伺服器验证）决定。
 
 ## 多家店怎么互不冲突
 - 第一次打开会出现「店家登入」：**新店家**输入店名与管理者密码（4–12 个数字），系统产生一组 8 位**店家代码**。

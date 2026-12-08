@@ -585,6 +585,19 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
 .kv-strip.bad { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
 .kv-strip .kv-heard { font-weight: 500; opacity: .85; font-size: 15px; }
 @keyframes kvpulse { 50% { opacity: .25; } }
+/* 免费版／进阶版 */
+body.plan-free [data-pro]::after { content: " 🔒"; }
+body.plan-free .skinchip[data-pro] { opacity: .55; }
+.planbadge { display: inline-block; margin: 0; padding: 4px 12px; border-radius: 999px; font-size: 16px; font-weight: 700; border: 2px solid var(--accent); color: var(--accent); background: var(--accent-soft); }
+.planbadge.free { border-color: var(--line); color: var(--muted); background: var(--bg); }
+.plancmp { width: 100%; border-collapse: collapse; font-size: 17px; }
+.plancmp th, .plancmp td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.plancmp th { font-size: 16px; color: var(--muted); }
+.plancmp td.y { color: var(--accent); font-weight: 700; }
+.plancmp td.n { color: var(--muted); }
+.plancur { outline: 3px solid var(--accent); outline-offset: -3px; }
+.role-link { font-size: 17px; }
+body.role-admin #v-admin .titles .back { display: none; }
 @media (min-width: 700px) { #v-kitchen .orders { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }
 </style>
 <div class="lan-banner" id="lan-banner" hidden></div>
@@ -602,8 +615,9 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
     <a class="big-link" href="#qr"><strong>客人扫码</strong><span>出示 QR 码给客人点餐，开放或停止扫码点单</span></a>
     <a class="big-link" href="#board"><strong>出餐看板</strong><span>给客人看的出餐进度画面</span></a>
     <a class="big-link" href="#net"><strong>连线设定</strong><span>网络模式，或不用外网的 WiFi 本地模式</span></a>
-    <a class="big-link" href="#admin"><strong>管理</strong><span>统计、菜单与价格、密码（需要密码）</span></a>
+    <a class="big-link" id="home-admin" href="#admin"><strong>管理</strong><span>统计、菜单与价格、密码（需要密码）</span></a>
   </div>
+  <p class="help"><span class="planbadge" id="plan-badge" hidden></span></p>
   <p class="help" id="net-status" hidden></p>
   <p class="help">每天午夜十二点，今天的订单会自动清空，号码从 001 重新开始。</p>
 </div>
@@ -698,7 +712,7 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
     <span class="sizes" role="radiogroup" aria-label="画面大小"><span class="sz-l">画面大小</span><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="xs">特小</button><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="s">小</button><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="m">中</button><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="l">大</button><button type="button" class="chip sz" role="radio" aria-checked="true" data-act="size" data-value="xl">特大</button></span>
     <button type="button" class="ghost" id="sound-order" data-act="sound">出餐提醒音：关</button>
     <button type="button" class="ghost" id="open-orders" data-act="orders-open"><span id="open-orders-label">已点订单（0）</span></button>
-    <button type="button" class="ghost" id="voice-open-o" data-act="voice-open">🎤 语音点单</button>
+    <button type="button" class="ghost" id="voice-open-o" data-act="voice-open" data-pro="语音点单">🎤 语音点单</button>
   </div>
   <p class="banner" id="banner-order" hidden></p>
   <details class="stbox"><summary>品项状态设定：售完、要等多久、剩余数量</summary><div class="stlist" id="sold-chips-o"></div></details>
@@ -731,10 +745,10 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
     <span class="conn" id="conn-kitchen" data-state="wait"><span class="dot"></span><span id="conn-kitchen-text">连线中…</span></span>
     <span class="sizes" role="radiogroup" aria-label="画面大小"><span class="sz-l">画面大小</span><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="xs">特小</button><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="s">小</button><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="m">中</button><button type="button" class="chip sz" role="radio" aria-checked="false" data-act="size" data-value="l">大</button><button type="button" class="chip sz" role="radio" aria-checked="true" data-act="size" data-value="xl">特大</button></span>
     <button type="button" class="ghost" id="sound" data-act="sound">新单提示音：关</button>
-    <button type="button" class="ghost" id="kv-tts" data-kv="tts" data-notr>🔊 语音播报新单：关</button>
-    <button type="button" class="ghost" id="kv-hf" data-kv="hf" data-notr>🎙 喊号出餐：关</button>
+    <button type="button" class="ghost" id="kv-tts" data-kv="tts" data-notr data-pro="语音播报新单">🔊 语音播报新单：关</button>
+    <button type="button" class="ghost" id="kv-hf" data-kv="hf" data-notr data-pro="喊号出餐">🎙 喊号出餐：关</button>
     <button type="button" class="ghost" id="stat-open" data-act="stat-open">品项状态<span id="stbox-k-n"></span></button>
-    <button type="button" class="ghost" id="voice-open-k" data-act="voice-open">🎤 语音点单</button>
+    <button type="button" class="ghost" id="voice-open-k" data-act="voice-open" data-pro="语音点单">🎤 语音点单</button>
     <button type="button" class="ghost kmore-btn" data-act="kmore" aria-expanded="false">⚙ 更多设定</button>
     <button type="button" class="ghost" id="accept-btn" data-act="accept-toggle">扫码点单：已停止</button>
   </div>
@@ -760,12 +774,24 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
   </div>
 </div>
 
+<!-- 进阶版功能提示 -->
+<div class="sheet" id="prosheet" hidden>
+  <div class="scrim" data-act="pro-close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="pro-title">
+    <div class="panel-head">
+      <h2 id="pro-title">进阶版功能</h2>
+      <button type="button" class="close" data-act="pro-close">关闭</button>
+    </div>
+    <div class="stack" id="pro-body"></div>
+  </div>
+</div>
 <!-- 管理者 -->
 <div class="wrap w-wide" id="v-admin" hidden>
   <header>
     <div class="titles">
       <a class="back" href="#">← 首页</a>
       <h1 class="brand">管理</h1>
+      <p class="sub" id="admin-sub" hidden></p>
     </div>
   </header>
   <p class="banner" id="admin-deny" hidden></p>
@@ -782,9 +808,10 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
         <button type="button" id="at-menu" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="menu">编辑菜单与价格</button>
         <button type="button" id="at-tables" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="tables">客人扫码点餐</button>
         <button type="button" id="at-shop" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="shop">店家设置</button>
-        <button type="button" id="at-voice" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="voice">语音点单训练</button>
+        <button type="button" id="at-voice" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="voice" data-pro="语音点单训练">语音点单训练</button>
         <button type="button" id="at-pass" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="pass">密码</button>
         <button type="button" id="at-reset" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="reset">重置今天</button>
+        <button type="button" id="at-plan" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="plan">方案（免费／进阶）</button>
       </div>
       <button type="button" class="btn-sm" id="admin-lock" data-act="admin-lock">锁定</button>
     </div>
@@ -794,10 +821,10 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
         <div class="chips" role="radiogroup" aria-label="时间范围">
           <button type="button" id="ar-today" class="chip" role="radio" aria-checked="true" data-act="admin-range" data-value="today">今天</button>
           <button type="button" id="ar-yesterday" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="yesterday">昨天</button>
-          <button type="button" id="ar-week" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="week">近 7 天</button>
-          <button type="button" id="ar-week2" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="week2">近 2 周</button>
-          <button type="button" id="ar-month" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="month">近 1 个月</button>
-          <button type="button" id="ar-custom" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="custom">自订区间</button>
+          <button type="button" id="ar-week" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="week" data-pro="较长期间的统计">近 7 天</button>
+          <button type="button" id="ar-week2" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="week2" data-pro="较长期间的统计">近 2 周</button>
+          <button type="button" id="ar-month" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="month" data-pro="较长期间的统计">近 1 个月</button>
+          <button type="button" id="ar-custom" class="chip" role="radio" aria-checked="false" data-act="admin-range" data-value="custom" data-pro="较长期间的统计">自订区间</button>
         </div>
         <button type="button" class="ghost" id="admin-refresh" data-act="admin-refresh">重新整理</button>
       </div>
@@ -853,7 +880,7 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
         <label class="fld"><span>付款方式（用顿号或逗号分开；「现金」固定在第一个）</span><input class="inp" id="shop-pay" type="text" autocomplete="off" data-shop></label>
         <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="shop-conv" checked> <span>更换币别时，一并把目前菜单的价格依汇率换算</span></label>
         <label class="fld"><span>平均出餐时间（分钟／每张单，预设 2；客人和出餐看板的预计等候用它估算）</span><input class="inp" id="shop-eta" type="number" min="0.5" max="30" step="0.5" inputmode="decimal" data-shop></label>
-        <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="shop-etaauto" data-shop checked> <span>上线后由系统用实际出餐时间自动校正</span></label>
+        <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="shop-etaauto" data-shop checked data-pro="出餐时间自动校正"> <span>上线后由系统用实际出餐时间自动校正</span></label>
         <p class="note" id="shop-etanow"></p>
         <div class="fld"><span>店家风格（点一下可预览，按「储存店家设置」才会套用到所有设备）</span><div class="skins" id="shop-skins"></div></div>
         <p class="err" id="shop-msg" hidden></p>
@@ -894,7 +921,7 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
         <h3>桌位 QR 码</h3>
         <p class="note">每张桌子一张码（1 到 50 桌）。客人扫了就带桌号，餐点会标出是哪一桌。</p>
         <label class="fld"><span>桌数（1 到 50，预设 10）</span><input class="inp" id="tb-n" type="number" min="1" max="50" value="10"></label>
-        <div class="ord-actions"><button type="button" class="send" data-act="tb-make">产生桌位 QR 码</button><button type="button" class="btn-sm" data-act="tb-print">打印</button></div>
+        <div class="ord-actions"><button type="button" class="send" data-act="tb-make" data-pro="桌位 QR 码">产生桌位 QR 码</button><button type="button" class="btn-sm" data-act="tb-print" data-pro="桌位 QR 码">打印</button></div>
         <div class="tb-grid" id="tb-out"></div>
       </div>
       <div class="card stack">
@@ -924,6 +951,9 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
       </div>
     </div>
 
+    <div class="stack" id="panel-plan" hidden>
+      <div class="card stack" id="plan-box"></div>
+    </div>
     <div class="stack" id="panel-reset" hidden>
       <div class="card"><h3>重置今天</h3><div class="stack" id="reset-box"></div></div>
       <div class="card"><h3>重置所有资料</h3><div class="stack" id="rall-box"></div></div>
@@ -1344,6 +1374,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var DEFAULT_ITEMS = TEMPLATES[0].items.map(function (x, i) { return Object.assign({}, x, { id: ["xlb", "zj", "dj", "nt", "ht"][i] }); });
   /* 判断是在 Claude 里打开（用 Claude 账号），还是在独立网址上打开（用店内密码）。 */
   var MODE_CLAUDE = !!(window.claude && typeof window.claude.use === "function");
+  /* 两个 App：「使用者端」（点餐、出餐、出餐看板、客人扫码）和「后台端」（店家管理）。
+     同一份程序，由下面这一行决定是哪一个（admin.html 由 build.py 自动产生，只改这一行）。Claude 版两者合一。 */
+  var APP_FILE_ROLE = "staff";
+  var APP_ROLE = MODE_CLAUDE ? "all" : APP_FILE_ROLE;
 
   /* ---------- 币别 ---------- */
   /* [代码, 符号, 小数位, 每 1 美元的参考汇率, 名称]。汇率只是参考值，开网络时会自动更新。 */
@@ -1461,7 +1495,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     loadRates();
   }
   /* ---------- 店家设置：店名、币别、付款方式 ---------- */
-  var shop = { name: "", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "" };
+  var shop = { name: "", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "pro" };
   var storeId = "";
   var ETA_DEF = 2;
   var urlRaw = (/\/s-([A-Z2-9]{6,12}|-)$/.exec(location.hash) || [])[1] || "";
@@ -1503,7 +1537,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return "店家目前还没开始接受扫码点单。开放后再扫一次这个 QR 码就能点餐。";
   }
   function shopDocData(extra) {
-    var o = { name: shop.name, cur: shop.cur, pay: shop.pay, qlim: shop.qlim, qcap: shop.qcap, skin: shop.skin, qopen: !!shop.qopen, qfrom: shop.qfrom || "", qto: shop.qto || "", eta: shop.eta || 0, etaAuto: shop.etaAuto || 0, etaPrior: shop.etaPrior || 0, etaAutoDay: shop.etaAutoDay || "", etaAutoOn: shop.etaAutoOn !== false, setup: true, updatedAt: Date.now() };
+    var o = { name: shop.name, cur: shop.cur, pay: shop.pay, qlim: shop.qlim, qcap: shop.qcap, skin: shop.skin, qopen: !!shop.qopen, qfrom: shop.qfrom || "", qto: shop.qto || "", eta: shop.eta || 0, etaAuto: shop.etaAuto || 0, etaPrior: shop.etaPrior || 0, etaAutoDay: shop.etaAutoDay || "", etaAutoOn: shop.etaAutoOn !== false, plan: shop.plan === "free" ? "free" : "pro", setup: true, updatedAt: Date.now() };
     Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
     return o;
   }
@@ -1530,7 +1564,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     shop.qopen = !!x.qopen;
     shop.qfrom = /^\d{2}:\d{2}$/.test(x.qfrom || "") ? x.qfrom : "";
     shop.qto = /^\d{2}:\d{2}$/.test(x.qto || "") ? x.qto : "";
-    if (!(typeof shopDirty !== "undefined" && shopDirty)) applySkin(shop.skin);
+    var oldPlan = shop.plan;
+    /* 没有记录方案的旧店家当作进阶版（不让原本在用的功能突然消失）；新建立的店预设免费版。 */
+    shop.plan = x.plan === "free" ? "free" : "pro";
+    if (!(typeof shopDirty !== "undefined" && shopDirty)) applySkin(isPro() ? shop.skin : "default");
     shop.eta = Number(x.eta) >= 0.5 && Number(x.eta) <= 30 ? Number(x.eta) : 0;
     shop.etaAuto = Number(x.etaAuto) >= 0.5 && Number(x.etaAuto) <= 30 ? Number(x.etaAuto) : 0;
     shop.etaPrior = Number(x.etaPrior) >= 0.5 && Number(x.etaPrior) <= 30 ? Number(x.etaPrior) : 0;
@@ -1544,6 +1581,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     refreshMoney();
     renderCustHead(); renderBoard(); updateAcceptUi(); renderEta();
     if (typeof renderShopForm === "function") renderShopForm();
+    applyPlanUi(oldPlan !== shop.plan);
   }
   var shopDirty = false;
   function renderShopForm() {
@@ -1555,9 +1593,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     sel.value = shop.cur;
     $("#shop-name").value = shop.name;
     $("#shop-pay").value = (shop.pay.length ? shop.pay : DEFAULT_PAY.slice(1)).join("、");
-    shopSkinSel = shop.skin;
+    shopSkinSel = isPro() ? shop.skin : "default";
     var ei = $("#shop-eta"); if (ei) ei.value = shop.eta || ETA_DEF;
-    var ea = $("#shop-etaauto"); if (ea) ea.checked = shop.etaAutoOn !== false;
+    var ea = $("#shop-etaauto"); if (ea) ea.checked = shop.etaAutoOn !== false && isPro();
     renderEtaNote();
     renderSkinPicker();
     var sc = $("#store-code-box"); if (sc) { sc.hidden = !storeId; $("#store-code").textContent = fullCode(); }
@@ -1567,7 +1605,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var box = $("#shop-skins"); if (!box) return;
     box.innerHTML = SKINS.map(function (k) {
       var bg = k.bg || "#F2F4F1", ac = k.accent || "#1F6F5C";
-      return '<button type="button" class="skinchip' + (k.id === shopSkinSel ? " on" : "") + '" data-act="skin-pick" data-value="' + k.id + '" style="--c1:' + bg + ';--c2:' + ac + '"><i></i><span>' + (k.deco ? k.deco + " " : "") + esc(k.name) + "</span></button>";
+      return '<button type="button" class="skinchip' + (k.id === shopSkinSel ? " on" : "") + '" data-act="skin-pick" data-value="' + k.id + '"' + (k.id !== "default" ? ' data-pro="店家风格（12 种）"' : "") + ' style="--c1:' + bg + ';--c2:' + ac + '"><i></i><span>' + (k.deco ? k.deco + " " : "") + esc(k.name) + "</span></button>";
     }).join("");
   }
   async function saveShop() {
@@ -1580,7 +1618,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var pay = splitList($("#shop-pay").value).filter(function (m) { return m !== "现金"; });
     var etaV = Number($("#shop-eta").value);
     if (!(etaV >= 0.5 && etaV <= 30)) { say("平均出餐时间请填 0.5 到 30 分钟。", true); return; }
-    var etaOn = $("#shop-etaauto").checked;
+    var etaOn = isPro() ? $("#shop-etaauto").checked : shop.etaAutoOn !== false;
     var etaChanged = Math.abs(etaV - (shop.eta || ETA_DEF)) > 0.001;
     if (pay.length > 8) { say("付款方式最多 8 个（现金固定在第一个）。", true); return; }
     if (pay.some(function (m) { return m.length > 14; })) { say("每个付款方式名称请在 14 个字以内。", true); return; }
@@ -1591,7 +1629,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var conv = ITEMS.map(function (it) { return convItem(it, from, cur); });
         await saveRace(db.doc("config/menu").set({ items: conv, updatedAt: Date.now() }));
       }
-      var stS = await saveRace(db.doc("config/shop").set(shopDocData(Object.assign({ name: name, cur: cur, pay: pay, skin: shopSkinSel, eta: etaV, etaAutoOn: etaOn }, etaChanged ? { etaAuto: 0, etaPrior: 0, etaAutoDay: "" } : {}))));
+      var stS = await saveRace(db.doc("config/shop").set(shopDocData(Object.assign({ name: name, cur: cur, pay: pay, skin: isPro() ? shopSkinSel : shop.skin, eta: etaV, etaAutoOn: etaOn }, etaChanged ? { etaAuto: 0, etaPrior: 0, etaAutoDay: "" } : {}))));
       shopDirty = false;
       var slowS = saveDone("#shop-save", stS, "店家设置已储存");
       say((slowS ? "已储存在这台设备，网络恢复后会自动同步。" : "已储存。") + (cur !== shop.cur ? "（币别已更换；已有订单和统计的数字不会换算。）" : ""), false);
@@ -2820,7 +2858,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (adminUnlocked) showAdminTab();
   }
   function showAdminTab() {
-    ["stats", "menu", "reset", "pass", "shop", "tables", "voice"].forEach(function (t) { $("#panel-" + t).hidden = adminTab !== t; });
+    if (!isPro() && adminTab === "voice") adminTab = "stats";
+    ["stats", "menu", "reset", "pass", "shop", "tables", "voice", "plan"].forEach(function (t) { $("#panel-" + t).hidden = adminTab !== t; });
     Array.prototype.forEach.call(document.querySelectorAll('#admin-body [data-act="admin-tab"]'), function (c) {
       c.setAttribute("aria-checked", c.getAttribute("data-value") === adminTab ? "true" : "false");
     });
@@ -2830,6 +2869,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (adminTab === "shop") renderShopForm();
     if (adminTab === "tables") renderTablesForm();
     if (adminTab === "voice") renderVoiceAdmin();
+    if (adminTab === "plan") renderPlan();
   }
 
   /* ---------- 管理者：统计 ---------- */
@@ -3235,6 +3275,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!db || notice) { setMenuMsg(notice || "没有连上订单资料。", true); return; }
     var res = collectItems();
     if (typeof res === "string") { setMenuMsg(res, true); return; }
+    if (!isPro() && res.length > PLAN_FREE_MAX_ITEMS) {
+      setMenuMsg("免费版的菜单最多 " + PLAN_FREE_MAX_ITEMS + " 个品项（现在有 " + res.length + " 个）。请删掉一些，或到「方案」改用进阶版（品项不限）。", true);
+      proNeed("品项不限（免费版最多 " + PLAN_FREE_MAX_ITEMS + " 个）");
+      return;
+    }
     saveBtn("#ed-save", "busy");
     try {
       var stM = await saveRace(db.doc("config/menu").set({ items: res, updatedAt: Date.now() }));
@@ -3410,10 +3455,114 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     });
   }
+  /* ---------- 方案：免费版／进阶版（订阅） ----------
+     方案记在 config/shop 的 plan（"free" 或 "pro"），所有设备跟着切换。
+     现在是「试用切换」，还没有收费；上架后改成由 App Store／Google Play 订阅结果决定。
+     进阶功能的按钮加上 data-pro="功能名称"：免费版按下去只会跳出说明，不会执行。 */
+  var PLAN_FREE_MAX_ITEMS = 15;
+  function isPro() { return shop.plan !== "free"; }
+  var PLAN_ROWS = [
+    ["点餐、出餐、出餐看板", "✓", "✓"],
+    ["客人排队扫码点餐", "✓", "✓"],
+    ["菜单品项", "最多 " + PLAN_FREE_MAX_ITEMS + " 个", "不限"],
+    ["统计", "今天、昨天", "再加近 7 天、2 周、1 个月、自订区间"],
+    ["桌位 QR 码（1–50 桌）", "—", "✓"],
+    ["🎤 语音点单", "—", "✓"],
+    ["语音点单训练（店家特殊用语）", "—", "✓"],
+    ["🔊 语音播报新单、🎙 喊号出餐", "—", "✓"],
+    ["店家风格", "预设 1 种", "生肖、夜市霓虹等多种"],
+    ["预计等候时间", "固定值", "依实际出餐自动校正"]
+  ];
+  function applyPlanUi(changed) {
+    var free = !isPro();
+    document.body.classList.toggle("plan-free", free);
+    var b = $("#plan-badge");
+    if (b) { b.hidden = false; b.className = "planbadge" + (free ? " free" : ""); b.textContent = free ? "目前方案：免费版" : "目前方案：进阶版"; }
+    if (free) {
+      if (typeof kvPlanOff === "function") { try { kvPlanOff(); } catch (e) {} }
+      var vs = $("#voice"); if (vs && !vs.hidden && typeof closeVoice === "function") closeVoice();
+      if (typeof adminRange !== "undefined" && adminRange !== "today" && adminRange !== "yesterday") { var at = $("#ar-today"); if (at) at.click(); }
+    }
+    if (changed) {
+      if (currentView === "qr" && typeof renderQr === "function") renderQr();
+      if (typeof adminUnlocked !== "undefined" && adminUnlocked && currentView === "admin") showAdminTab();
+    }
+    if (adminTab === "plan") renderPlan();
+  }
+  function proNeed(name) {
+    var canGo = APP_ROLE !== "staff";
+    $("#pro-body").innerHTML =
+      "<p>「<b>" + esc(name) + "</b>」是<b>进阶版</b>功能，目前这家店用的是免费版。</p>" +
+      '<ul class="vsum">' + PLAN_ROWS.filter(function (r) { return r[1] !== r[2]; }).map(function (r) { return "<li>" + esc(r[0]) + (r[2] === "✓" ? "" : "：" + esc(r[2])) + "</li>"; }).join("") + "</ul>" +
+      (canGo
+        ? '<button type="button" class="send" data-act="pro-go">去看方案、试用进阶版</button>'
+        : '<p class="note">请店家负责人打开「后台端」→「方案」改用进阶版（目前可以免费试用切换）。</p>');
+    $("#prosheet").hidden = false;
+  }
+  function renderPlan() {
+    var box = $("#plan-box"); if (!box) return;
+    var free = !isPro();
+    box.innerHTML = "<h3>方案</h3>" +
+      '<p>目前这家店用的是：<span class="planbadge' + (free ? " free" : "") + '">' + (free ? "免费版" : "进阶版（订阅）") + "</span></p>" +
+      '<table class="plancmp"><thead><tr><th>功能</th><th' + (free ? ' class="plancur"' : "") + ">免费版</th><th" + (free ? "" : ' class="plancur"') + ">进阶版</th></tr></thead><tbody>" +
+      PLAN_ROWS.map(function (r) {
+        return "<tr><td>" + esc(r[0]) + '</td><td class="' + (r[1] === "—" ? "n" : "") + '">' + esc(r[1]) + '</td><td class="y">' + esc(r[2]) + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+      '<div class="tools">' +
+        (free ? '<button type="button" class="send" data-act="plan-set" data-value="pro">试用进阶版</button>'
+              : '<button type="button" class="ghost" data-act="plan-set" data-value="free">改回免费版看看</button>') +
+      "</div>" +
+      '<p class="note" id="plan-msg" hidden></p>' +
+      '<p class="note">现在是<b>试用切换</b>，不会收费。切换后，这家店所有设备（点餐、出餐、看板）几秒内一起改变。之前设定的风格、语音规则、较长的菜单都会保留，改回进阶版就恢复。上架以后，进阶版会改成透过 App Store／Google Play 订阅开通。</p>';
+  }
+  function setPlan(p) {
+    var m = $("#plan-msg");
+    var say = function (t) { if (m) { m.textContent = t; m.hidden = false; } };
+    var notice = writeNotice();
+    if (!db || notice) { say(notice || "没有连上资料库，无法切换。"); return; }
+    saveShopPatch({ plan: p }).then(function () {
+      showToast(p === "pro" ? "已改用进阶版（试用）" : "已改回免费版", true, false, 2500);
+    }).catch(function () { say("没有切换成功，请检查网络再试一次。"); });
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"]') : null;
+    if (!t) return;
+    var act = t.getAttribute("data-act");
+    if (act === "pro-close" || act === "pro-go" || act === "plan-set") {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (act === "plan-set") { setPlan(t.getAttribute("data-value") === "free" ? "free" : "pro"); return; }
+      $("#prosheet").hidden = true;
+      if (act === "pro-go") {
+        adminTab = "plan";
+        if (currentView !== "admin") location.hash = "#admin";
+        else if (adminUnlocked) showAdminTab();
+      }
+      return;
+    }
+    if (!isPro()) { e.preventDefault(); e.stopImmediatePropagation(); proNeed(t.getAttribute("data-pro")); }
+  }, true);
+  /* 依 App 角色调整画面：使用者端没有管理画面（改成连到后台端）；后台端只有管理画面。 */
+  function applyRole() {
+    document.body.classList.add("role-" + APP_ROLE);
+    if (APP_ROLE === "staff") {
+      var a = $("#home-admin");
+      if (a) { a.href = "admin.html"; a.innerHTML = "<strong>后台端</strong><span>另一个 App：菜单、统计、店家设置、语音用语训练、方案</span>"; }
+    } else if (APP_ROLE === "admin") {
+      document.title = "摊车订单 · 后台端";
+      var br = document.querySelector("#v-admin .brand"); if (br) br.textContent = "后台端";
+      var sb = $("#admin-sub");
+      if (sb) { sb.hidden = false; sb.innerHTML = '店家管理：菜单、统计、店家设置、语音训练、方案　<a class="role-link" href="./">打开使用者端 →</a>'; }
+      var lh = document.querySelector("#admin-login h3"); if (lh) lh.textContent = "后台登录（管理者密码）";
+      var gh = document.querySelector("#gate-form h2"); if (gh) gh.textContent = "后台端 · 店家登入";
+    }
+  }
+  applyRole();
   /* ---------- 路由 ---------- */
   function route() {
     var h = location.hash.replace("#", "").replace(/\/s-(?:[A-Z2-9]{6,12}|-)$/, "");
     var cm = /^cust(?:\/(\d{1,3}))?$/.exec(h) || (h === "queue" ? [h, "0"] : null);
+    if (APP_ROLE === "staff" && h === "admin") { location.href = "admin.html"; return; }
+    if (APP_ROLE === "admin") { cm = null; h = "admin"; }
     if (cm) custTable = Number(cm[1] || 0);
     currentView = cm ? "cust" : h === "qr" ? "qr" : h === "board" ? "board" : h === "order" ? "order" : h === "kitchen" ? "kitchen" : h === "admin" ? "admin" : h === "net" ? "net" : "home";
     document.body.classList.toggle("is-cust", !!cm);
@@ -3564,6 +3713,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     } else if (act === "admin-refresh") {
       loadAdmin(true);
     } else if (act === "ed-add") {
+      if (!isPro() && editItems.length >= PLAN_FREE_MAX_ITEMS) { proNeed("品项不限（免费版最多 " + PLAN_FREE_MAX_ITEMS + " 个）"); return; }
       editItems.push({ id: "", group: "main", name: "", unit: "份", priceText: "", optLabel: "", optsText: "", fixed: "", opts2Label: "", opts2Text: "", opts3Label: "", opts3Text: "", extrasText: "" });
       edDirty = true; edDelAsk = -1;
       renderEditor();
@@ -3939,7 +4089,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       saveKey(nk);
       await gateFdb.doc(pre + "config/admin").set({ pw: a1, updatedAt: Date.now() });
-      await gateFdb.doc(pre + "config/shop").set({ name: name, cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", setup: true, updatedAt: Date.now() });
+      await gateFdb.doc(pre + "config/shop").set({ name: name, cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "free", setup: true, updatedAt: Date.now() });
       try { localStorage.setItem("xlb-store", code); } catch (e) {}
       $("#gate-create").hidden = true; $("#gate-done").hidden = false; $("#gate-code").textContent = code + (nk ? "-" + nk : "");
     } catch (e) {
@@ -5091,13 +5241,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["台湾啤酒", "Taiwan Beer", "台湾ビール", "대만 맥주", "بيرة تايوان", "בירה טייוואנית", "Bir Taiwan", "Bia Đài Loan", "เบียร์ไต้หวัน", "Taiwan Beer"],
     ["汽水", "Soda", "ソーダ", "탄산음료", "صودا", "סודה", "Soda", "Nước ngọt có ga", "น้ำอัดลม", "Soda"]
   ];
-var TW_CHARS = "笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
-  var TW_TO = "筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
+var TW_CHARS = "说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
+  var TW_TO = "說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
   var TW_PHRASES = {"干锅": "乾鍋", "每台手机都要能上网": "每台手機都要能上網", "分钟": "分鐘", "制作": "製作", "這台是主機": "這台是主機", "新增一台设备": "新增一台設備", "传统饭团": "傳統飯糰", "每台手機都要能上網": "每台手機都要能上網", "每台手机都能上网时使用": "每台手機都能上網時使用", "打印": "列印", "而且兩台手機連在同一個": "而且兩台手機連在同一個", "请确认两台设备在同一个": "請確認兩台設備在同一個", "面条": "麵條", "这台是主机": "這台是主機", "每台手機都能上網時使用": "每台手機都能上網時使用", "台湾": "台灣", "屋台": "屋台", "这台手机好像没有连上": "這台手機好像沒有連上", "尽量在": "儘量在", "汤面": "湯麵", "看到重复出现的备注": "看到重複出現的備註", "面筋": "麵筋", "这台手机要做什么": "這台手機要做什麼", "面包": "麵包", "这台设备要退出这家店吗": "這台設備要退出這家店嗎", "吐司炒面小吃店模板": "吐司炒麵小吃店模板", "刀削面": "刀削麵", "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "备注": "備註", "新增一台员工手机时": "新增一台員工手機時", "一台主机存资料": "一台主機存資料", "担仔面": "擔仔麵", "会用备份取代这台主机目前所有资料": "會用備份取代這台主機目前所有資料", "制作中": "製作中", "请长按文字手动复制": "請長按文字手動複製", "炒面": "炒麵", "这台加入主机": "這台加入主機", "牛肉面": "牛肉麵", "素饭团": "素飯糰", "饭团店模板": "飯糰店模板", "肉松蛋": "肉鬆蛋", "拌面": "拌麵", "与专业丝两个为丽么乌乐习于从价会传体余储关养内写冲决况凉减击刚删别动势区单卖占卤参双变台叶号后吗启咸响团围图圆块备复够头夹妈实宫宽对层屉岚带帮干并库应开弃张弹当录态总惯扬择换摊数断无时显机权条来柠标栏样检残汉汤没浅浆浓温湾炖点炼烧烫热状独猪现电画盐盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶范萝营萨葱虾补装见计订认让议记设词试话该语请诺读调负贡责败账货购贴资趋车转轻载辑输过还这进连选酱里钟钮钱铁销锁锅闭间阅阳际隐页项顿预颗额风饭饮饺饼马鱼鱿鲔鲜鸡麦麺黄龙": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "或把代码复制给主机": "或把代碼複製給主機", "其中一台当": "其中一台當", "台設備": "台設備", "请稍后几分钟再试": "請稍後幾分鐘再試", "或把下面的代码复制给对方": "或把下面的代碼複製給對方", "牛肉炒面": "牛肉炒麵", "資料只存在這台主機的瀏覽器裡": "資料只存在這台主機的瀏覽器裡", "一台主機存資料": "一台主機存資料", "台湾啤酒": "台灣啤酒", "肉松": "肉鬆", "整间店只要一台": "整間店只要一台", "但每台設備都要掃碼配對": "但每台設備都要掃碼配對", "请让这台手机一直开着": "請讓這台手機一直開著", "這台手機的角色": "這台手機的角色", "码或复制贴上": "碼或複製貼上", "面粉": "麵粉", "這台當主機": "這台當主機", "清炖牛肉面": "清燉牛肉麵", "这台手机的角色": "這台手機的角色", "这台设备的角色": "這台設備的角色", "第一次在這台手機打開時需要輸入一次": "第一次在這台手機打開時需要輸入一次", "其中一台當": "其中一台當", "這台手機好像沒有連上": "這台手機好像沒有連上", "台": "台", "麻酱面": "麻醬麵", "整間店只要一台": "整間店只要一台", "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "这台设备透过浏览器连到店里的主机": "這台設備透過瀏覽器連到店裡的主機", "分钟订单数直条图": "分鐘訂單數直條圖", "一并把目前菜单的价格依汇率换算": "一併把目前菜單的價格依匯率換算", "每台手机自己记住": "每台手機自己記住", "凉面": "涼麵", "榨菜肉丝面": "榨菜肉絲麵", "但每台设备都要扫码配对": "但每台設備都要掃碼配對", "这台设备退出这家店": "這台設備退出這家店", "會用備份取代這台主機目前所有資料": "會用備份取代這台主機目前所有資料", "台灣": "台灣", "这台当主机": "這台當主機", "這台手機要做什麼": "這台手機要做什麼", "這台設備透過瀏覽器連到店裡的主機": "這台設備透過瀏覽器連到店裡的主機", "請確認兩台設備在同一個": "請確認兩台設備在同一個", "這台手機的": "這台手機的", "复制": "複製", "肉松蛋饭团": "肉鬆蛋飯糰", "与专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻层屉届岚币带帮干并库应开弃张弹归当录态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检欢残汇汉汤没浅浆浏浓温湾炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见览计订认让议讯记许设识词试话该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭间阅阳际隐页项须顿预颗额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "请改用复制贴上": "請改用複製貼上", "新增一台設備": "新增一台設備", "阳春面": "陽春麵", "意大利面": "義大利麵", "萝卜糕": "蘿蔔糕", "請讓這台手機一直開著": "請讓這台手機一直開著", "烧肉蛋饭团": "燒肉蛋飯糰", "而且两台手机连在同一个": "而且兩台手機連在同一個", "复制回应码": "複製回應碼", "更改后这台设备会重新载入": "更改後這台設備會重新載入", "分钟后": "分鐘後", "各组合并计算": "各組合併計算", "台灣啤酒": "台灣啤酒", "乌龙面": "烏龍麵", "特制备注": "特製備註", "這台加入主機": "這台加入主機", "台设备": "台設備", "每台手機自己記住": "每台手機自己記住", "這台設備的角色": "這台設備的角色", "更改後這台設備會重新載入": "更改後這台設備會重新載入", "豆干": "豆乾", "订单上的付款字段": "訂單上的付款欄位", "牛肉面店模板": "牛肉麵店模板", "红烧牛肉面": "紅燒牛肉麵", "这台手机的": "這台手機的", "已复制": "已複製", "海鲜炒面": "海鮮炒麵", "张制作中": "張製作中", "面茶红茶拿铁": "麵茶紅茶拿鐵", "第一次在这台手机打开时需要输入一次": "第一次在這台手機打開時需要輸入一次", "饭团": "飯糰", "包含还在制作中的": "包含還在製作中的", "复制邀请码": "複製邀請碼", "资料只存在这台主机的浏览器里": "資料只存在這台主機的瀏覽器裡", "干面": "乾麵"};
 
   /* ---------- 预计等候时间 ---------- */
   function etaBase() { return Number(shop.eta) >= 0.5 ? Number(shop.eta) : ETA_DEF; }
-  function etaPer() { return shop.etaAutoOn !== false && Number(shop.etaAuto) >= 0.5 ? Number(shop.etaAuto) : etaBase(); }
+  function etaPer() { return shop.etaAutoOn !== false && isPro() && Number(shop.etaAuto) >= 0.5 ? Number(shop.etaAuto) : etaBase(); }
   /* 正在做的单：电话预约且还很久才取的不算；插单排前面 */
   function cookingList() {
     var now = Date.now();
@@ -5130,7 +5280,7 @@ var TW_CHARS = "笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅�
   }
   var etaSaveAt = 0;
   function maybeLearnEta() {
-    if (!db || isCust() || currentView === "board" || shop.etaAutoOn === false || writeNotice()) return;
+    if (!db || isCust() || currentView === "board" || shop.etaAutoOn === false || !isPro() || writeNotice()) return;
     if (Date.now() - etaSaveAt < 60000) return;
     var L = learnEtaNow();
     if (L.n < 5) return;
@@ -5230,7 +5380,7 @@ var TW_CHARS = "笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅�
     var ck = $("#board-clock"); if (ck) ck.textContent = clock(now);
   }
   function defaultCustBase() {
-    var u = String(location.href).replace(/#.*$/, "");
+    var u = String(location.href).replace(/#.*$/, "").replace(/admin\.html(\?.*)?$/, "");
     if (SRV) return (/^(localhost|127\.|\[::1\])/.test(location.hostname) && srvIp ? "http://" + srvIp + (location.port ? ":" + location.port : "") : location.origin) + "/";
     try { var h = wsS.hostInfo; if (h && h.ips && h.ips.length) return "http://" + h.ips[0] + ":" + (h.port || 8080) + "/"; } catch (e) {}
     return custUrlBad(u) ? PUBLIC_URL : u;
@@ -5245,7 +5395,7 @@ var TW_CHARS = "笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅�
     var s = "";
     try { s = localStorage.getItem("xlb-custurl") || ""; } catch (e) {}
     if (custUrlBad(s)) s = "";
-    return (s || defaultCustBase()).replace(/#.*$/, "");
+    return (s || defaultCustBase()).replace(/#.*$/, "").replace(/admin\.html(\?.*)?$/, "");
   }
   function qT(s) { return lang === "zh-TW" ? trTW(s) : s; }
   var CLAUDE_QR_NOTE = "这个 QR 码会带客人到网页版点餐（Claude 的网址要登入，客人打不开）。客人的订单只会出现在网页版，请用网页版点餐、出餐才看得到。";
@@ -5268,7 +5418,7 @@ var TW_CHARS = "笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅�
   function renderQr() {
     if (currentView !== "qr") return;
     var sel = $("#qr-which"); if (!sel) return;
-    var tn = Math.max(1, Math.min(50, Number(($("#tb-n") || {}).value) || 10));
+    var tn = isPro() ? Math.max(1, Math.min(50, Number(($("#tb-n") || {}).value) || 10)) : 0;
     if (sel.options.length !== tn + 1 || sel.__lang !== lang) {
       var keep = sel.value; sel.__lang = lang;
       sel.innerHTML = "";
@@ -6437,8 +6587,16 @@ var TW_CHARS = "笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅�
       } else { kvStop(); $("#kv-strip").hidden = true; }
     }
   }
+  function kvPlanOff() {
+    if (!kvTts && !kvHf) return;
+    kvTts = false; kvHf = false;
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    kvStop(); kvSave(); kvLabels();
+    var st = $("#kv-strip"); if (st) st.hidden = true;
+  }
   function kvInit() {
     try { var c = JSON.parse(localStorage.getItem("xlb-kv") || "{}"); kvTts = !!c.tts; kvHf = !!c.hf; } catch (e) {}
+    if (!isPro()) { kvTts = false; kvHf = false; }
     kvLabels();
     try { if (window.speechSynthesis) { window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = function () {}; } } catch (e) {}
     document.addEventListener("click", function (e) {
