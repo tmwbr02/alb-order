@@ -597,6 +597,11 @@ body.plan-free .skinchip[data-pro] { opacity: .55; }
 .plancmp td.n { color: var(--muted); }
 .plancur { outline: 3px solid var(--accent); outline-offset: -3px; }
 .role-link { font-size: 17px; }
+.dlvrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 17px; }
+.dlvrow b { min-width: 96px; }
+.dlvrow input.inp { width: 84px; }
+.dlvrow select.inp { width: 96px; }
+.dlvrow small { flex-basis: 100%; }
 .devblock { position: fixed; inset: 0; z-index: 9000; background: var(--bg); overflow: auto; padding: 24px 16px; display: flex; align-items: flex-start; justify-content: center; }
 .devblock[hidden] { display: none; }
 .devblock > .card { max-width: 560px; width: 100%; }
@@ -893,6 +898,7 @@ body.role-admin #v-admin .titles .back { display: none; }
         <label class="fld"><span>店名（显示在首页，可不填）</span><input class="inp" id="shop-name" type="text" maxlength="30" autocomplete="off" data-shop></label>
         <label class="fld"><span>店家币别（菜单价格、收款、统计都用这个币别）</span><select class="inp" id="shop-cur" data-shop></select></label>
         <label class="fld"><span>付款方式（用顿号或逗号分开；「现金」固定在第一个）</span><input class="inp" id="shop-pay" type="text" autocomplete="off" data-shop></label>
+        <div class="fld"><span>外送平台价（依店内价格加成；0 = 和店内同价。点单选「外送单」时自动换成平台价）</span><div class="stack" id="shop-dlv" style="gap:8px"></div></div>
         <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="shop-conv" checked> <span>更换币别时，一并把目前菜单的价格依汇率换算</span></label>
         <label class="fld"><span>平均出餐时间（分钟／每张单，预设 2；客人和出餐看板的预计等候用它估算）</span><input class="inp" id="shop-eta" type="number" min="0.5" max="30" step="0.5" inputmode="decimal" data-shop></label>
         <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="shop-etaauto" data-shop checked data-pro="出餐时间自动校正"> <span>上线后由系统用实际出餐时间自动校正</span></label>
@@ -1555,7 +1561,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return "店家目前还没开始接受扫码点单。开放后再扫一次这个 QR 码就能点餐。";
   }
   function shopDocData(extra) {
-    var o = { name: shop.name, cur: shop.cur, pay: shop.pay, qlim: shop.qlim, qcap: shop.qcap, skin: shop.skin, qopen: !!shop.qopen, qfrom: shop.qfrom || "", qto: shop.qto || "", eta: shop.eta || 0, etaAuto: shop.etaAuto || 0, etaPrior: shop.etaPrior || 0, etaAutoDay: shop.etaAutoDay || "", etaAutoOn: shop.etaAutoOn !== false, plan: shop.plan === "free" ? "free" : "pro", setup: true, updatedAt: Date.now() };
+    var o = { name: shop.name, cur: shop.cur, pay: shop.pay, qlim: shop.qlim, qcap: shop.qcap, skin: shop.skin, qopen: !!shop.qopen, qfrom: shop.qfrom || "", qto: shop.qto || "", eta: shop.eta || 0, etaAuto: shop.etaAuto || 0, etaPrior: shop.etaPrior || 0, etaAutoDay: shop.etaAutoDay || "", etaAutoOn: shop.etaAutoOn !== false, dlv: shop.dlv || {}, plan: shop.plan === "free" ? "free" : "pro", setup: true, updatedAt: Date.now() };
     Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
     return o;
   }
@@ -1591,6 +1597,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     shop.etaPrior = Number(x.etaPrior) >= 0.5 && Number(x.etaPrior) <= 30 ? Number(x.etaPrior) : 0;
     shop.etaAutoDay = typeof x.etaAutoDay === "string" ? x.etaAutoDay : "";
     shop.etaAutoOn = x.etaAutoOn !== false;
+    shop.dlv = {};
+    if (x.dlv && typeof x.dlv === "object") DLV_PLATS.forEach(function (p) {
+      var c = x.dlv[p]; if (!c) return;
+      var pct = Math.max(0, Math.min(100, Number(c.p) || 0)), rd = [1, 5, 10].indexOf(Number(c.r)) >= 0 ? Number(c.r) : 1;
+      if (pct > 0) shop.dlv[p] = { p: pct, r: rd };
+    });
     shop.qlim = Math.max(5, Math.min(55, Math.round(Number(x.qlim)) || 35));
     shop.qcap = Math.max(10, Math.min(500, Math.round(Number(x.qcap)) || 150));
     PAY_METHODS = ["现金"].concat(pm.length ? pm : DEFAULT_PAY.slice(1));
@@ -1615,8 +1627,39 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var ei = $("#shop-eta"); if (ei) ei.value = shop.eta || ETA_DEF;
     var ea = $("#shop-etaauto"); if (ea) ea.checked = shop.etaAutoOn !== false && isPro();
     renderEtaNote();
+    renderDlvForm();
     renderSkinPicker();
     var sc = $("#store-code-box"); if (sc) { sc.hidden = !storeId; $("#store-code").textContent = fullCode(); }
+  }
+  function renderDlvForm() {
+    var box = $("#shop-dlv"); if (!box) return;
+    box.innerHTML = DLV_PLATS.map(function (p, i) {
+      var c = (shop.dlv && shop.dlv[p]) || { p: 0, r: 1 };
+      return '<div class="dlvrow"><b>' + esc(p) + '</b><span>加</span><input class="inp" id="shop-dlvp-' + i + '" type="number" min="0" max="100" step="1" inputmode="numeric" value="' + c.p + '" data-shop aria-label="' + esc(p) + ' 加价百分比"><span>%，进位到</span>' +
+        '<select class="inp" id="shop-dlvr-' + i + '" data-shop aria-label="' + esc(p) + ' 进位">' + [1, 5, 10].map(function (r) { return '<option value="' + r + '"' + (c.r === r ? " selected" : "") + ">" + r + " 元</option>"; }).join("") + "</select>" +
+        '<small class="note" id="shop-dlvx-' + i + '"></small></div>';
+    }).join("");
+    dlvExample();
+  }
+  function dlvReadForm() {
+    var out = {}, bad = "";
+    DLV_PLATS.forEach(function (p, i) {
+      var pi = $("#shop-dlvp-" + i), ri = $("#shop-dlvr-" + i); if (!pi) return;
+      var v = pi.value.trim() === "" ? 0 : Number(pi.value);
+      if (!(v >= 0 && v <= 100)) { bad = p + " 的加价请填 0 到 100。"; return; }
+      if (v > 0) out[p] = { p: Math.round(v * 10) / 10, r: Number(ri.value) || 1 };
+    });
+    return bad || out;
+  }
+  function dlvExample() {
+    var f = dlvReadForm(); if (typeof f === "string") return;
+    var base = ITEMS.length ? ITEMS[0].price : 50;
+    var keep = shop.dlv; shop.dlv = f;
+    DLV_PLATS.forEach(function (p, i) {
+      var x = $("#shop-dlvx-" + i);
+      if (x) x.textContent = f[p] ? "例：" + money(base) + " → " + money(dlvPrice(base, p)) : "和店内同价";
+    });
+    shop.dlv = keep;
   }
   var shopSkinSel = "default";
   function renderSkinPicker() {
@@ -1639,6 +1682,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var etaOn = isPro() ? $("#shop-etaauto").checked : shop.etaAutoOn !== false;
     var etaChanged = Math.abs(etaV - (shop.eta || ETA_DEF)) > 0.001;
     if (pay.length > 8) { say("付款方式最多 8 个（现金固定在第一个）。", true); return; }
+    var dlvF = dlvReadForm();
+    if (typeof dlvF === "string") { say(dlvF, true); return; }
     if (pay.some(function (m) { return m.length > 14; })) { say("每个付款方式名称请在 14 个字以内。", true); return; }
     saveBtn("#shop-save", "busy");
     try {
@@ -1647,7 +1692,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var conv = ITEMS.map(function (it) { return convItem(it, from, cur); });
         await saveRace(db.doc("config/menu").set({ items: conv, updatedAt: Date.now() }));
       }
-      var stS = await saveRace(db.doc("config/shop").set(shopDocData(Object.assign({ name: name, cur: cur, pay: pay, skin: isPro() ? shopSkinSel : shop.skin, eta: etaV, etaAutoOn: etaOn }, etaChanged ? { etaAuto: 0, etaPrior: 0, etaAutoDay: "" } : {}))));
+      var stS = await saveRace(db.doc("config/shop").set(shopDocData(Object.assign({ name: name, cur: cur, pay: pay, dlv: dlvF, skin: isPro() ? shopSkinSel : shop.skin, eta: etaV, etaAutoOn: etaOn }, etaChanged ? { etaAuto: 0, etaPrior: 0, etaAutoDay: "" } : {}))));
       shopDirty = false;
       var slowS = saveDone("#shop-save", stS, "店家设置已储存");
       say((slowS ? "已储存在这台设备，网络恢复后会自动同步。" : "已储存。") + (cur !== shop.cur ? "（币别已更换；已有订单和统计的数字不会换算。）" : ""), false);
@@ -1689,6 +1734,22 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* 外送单：平台（Uber Eats、foodpanda…）与平台单号末码。外送单由平台付款，出餐时直接记成「已收款·平台名称」。 */
   var DLV_PLATS = ["Uber Eats", "foodpanda", "其他外送"];
   var dlvPlat = DLV_PLATS[0], dlvNo = "";
+  /* 外送平台价：依店内价格加成 p%，再无条件进位到 r 元（1／5／10）。没设定就是店内价。 */
+  function dlvPrice(base, plat) {
+    var c = shop.dlv && shop.dlv[plat];
+    if (!c || !c.p || !(base > 0)) return base;
+    var v = base * (1 + c.p / 100), r = c.r || 1;
+    return r2(Math.ceil(v / r - 1e-9) * r);
+  }
+  function lineUnit(l) {
+    var it = byId[l.itemId]; if (!it) return 0;
+    var b = it.price + (l.add || 0);
+    return dine === "外送" ? dlvPrice(b, dlvPlat) : b;
+  }
+  function dlvRateText(plat) {
+    var c = shop.dlv && shop.dlv[plat];
+    return c && c.p ? "加 " + c.p + "%" + (c.r > 1 ? "，进位到 " + c.r + " 元" : "") : "和店内同价";
+  }
   function dlvText(o) { return "外送 · " + (o.dlvPlat || "外送平台") + (o.dlvNo ? " #" + o.dlvNo : ""); }
   var editingId = null;
   var editingNo = 0;
@@ -1775,7 +1836,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function pad2(n) { return String(n).padStart(2, "0"); }
   function total() { return cart.reduce(function (a, l) { return a + l.qty; }, 0); }
-  function cartTotal() { return r2(cart.reduce(function (a, l) { return a + l.qty * (byId[l.itemId] ? byId[l.itemId].price + (l.add || 0) : 0); }, 0)); }
+  function cartTotal() { return r2(cart.reduce(function (a, l) { return a + l.qty * lineUnit(l); }, 0)); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function keyOf(d) { return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()); }
   function dayKey() { return keyOf(new Date()); }
@@ -1817,7 +1878,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (dine === "外送") {
       return radioRow("外送平台", DLV_PLATS.map(function (p) { return [p, p]; }), dlvPlat, "dlvp") +
         '<div class="stack" style="gap:10px;margin-top:6px"><p class="field-label">平台单号末码（可不填，方便对单）</p><input type="text" id="dlv-no" class="inp pk-time" autocapitalize="characters" maxlength="8" autocomplete="off" placeholder="例如 3F2A" aria-label="外送平台单号末码，可不填" value="' + esc(dlvNo) + '"></div>' +
-        '<p class="note">外送单由平台付款，出餐时会直接记成「已收款 · ' + esc(dlvPlat) + '」，晚上对帐依平台分开。</p>';
+        '<p class="note">价格已换成 <b>' + esc(dlvPlat) + ' 价</b>（' + esc(dlvRateText(dlvPlat)) + '）。外送单由平台付款，出餐时会直接记成「已收款 · ' + esc(dlvPlat) + '」，晚上对帐依平台分开。</p>';
     }
     if (dine !== "电话预约") return "";
     return radioRow("来电取餐时间", [["15", "15分钟后"], ["30", "30分钟后"], ["45", "45分钟后"], ["60", "1小时后"], ["custom", "指定时间"]], pickupMode, "pk") +
@@ -2144,7 +2205,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!it) return "";
     return '<li class="line"><div class="line-main"><div class="line-name">' + esc(it.name) + '</div><div class="line-opts">' + esc(l.text) +
       (isSold(l.itemId) ? ' <span class="soldmark">已售完</span>' : itWait(l.itemId) ? ' <span class="soldmark">' + waitTxt(itWait(l.itemId)) + "</span>" : "") + "</div></div>" +
-      '<span class="line-price">' + fm(l.qty * (it.price + (l.add || 0))) + "</span>" +
+      '<span class="line-price">' + fm(l.qty * lineUnit(l)) + "</span>" +
       '<div class="stepper"><button type="button" class="step" data-act="l-dec" data-i="' + i + '" aria-label="减少">−</button>' +
       '<span class="qty">' + l.qty + "</span>" +
       '<button type="button" class="step" data-act="l-inc" data-i="' + i + '" aria-label="增加">+</button></div></li>';
@@ -2355,7 +2416,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     sending = true; sendError = ""; renderSheet();
     var lines = cart.map(function (l) {
       var it = byId[l.itemId];
-      return { name: it.name, unit: it.unit, qty: l.qty, opts: l.opts.slice(), price: it.price + (l.add || 0) };
+      var bU = it.price + (l.add || 0), uU = lineUnit(l);
+      return Object.assign({ name: it.name, unit: it.unit, qty: l.qty, opts: l.opts.slice(), price: uU }, uU !== bU ? { base: bU } : {});
     });
     var orderTotal = cartTotal();
     try {
@@ -2417,7 +2479,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!it) { missing = true; return; }
       var text = l.opts.join(" · ");
       var ex = next.filter(function (c) { return c.itemId === it.id && c.text === text; })[0];
-      var addBack = typeof l.price === "number" ? Math.max(0, l.price - it.price) : 0;
+      var lp = typeof l.base === "number" ? l.base : l.price;
+      var addBack = typeof lp === "number" ? Math.max(0, lp - it.price) : 0;
       if (ex) ex.qty += l.qty; else next.push({ itemId: it.id, opts: l.opts.slice(), text: text, qty: l.qty, add: addBack });
     });
     cart = next;
@@ -2520,7 +2583,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return {
           id: d.id, no: x.no, createdAt: x.createdAt, status: x.status, total: x.total, payStatus: x.payStatus || "", payMethod: x.payMethod || "", doneAt: x.doneAt || 0, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", dlvPlat: x.dlvPlat || "", dlvNo: x.dlvNo || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, autoClosed: !!x.autoClosed,
           cutlery: x.cutlery, bag: x.bag, editedAt: x.editedAt,
-          lines: (x.lines || []).map(function (l) { return { name: l.name, unit: l.unit, qty: l.qty, opts: l.opts || [], price: l.price }; })
+          lines: (x.lines || []).map(function (l) { return { name: l.name, unit: l.unit, qty: l.qty, opts: l.opts || [], price: l.price, base: l.base }; })
         };
       });
       updateOrdersCount(); renderCollect(); notifyCollect();
@@ -4059,8 +4122,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       phoneTail = v;
     }
   }
-  document.addEventListener("input", function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-shop")) shopDirty = true; });
-  document.addEventListener("change", function (e) { if (e.target && e.target.id === "qr-which") renderQr(); });
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-shop")) shopDirty = true;
+    if (e.target && /^shop-dlv/.test(e.target.id || "")) dlvExample();
+  });
+  document.addEventListener("change", function (e) { if (e.target && e.target.id === "qr-which") renderQr(); if (e.target && /^shop-dlvr-/.test(e.target.id || "")) { shopDirty = true; dlvExample(); } });
   document.addEventListener("change", function (e) {
     var el = e.target;
     if (!el || !el.classList || !el.classList.contains("st-wait")) return;
