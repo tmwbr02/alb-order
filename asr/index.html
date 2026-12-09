@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="錄音轉文字">
+<meta name="theme-color" content="#c8322a">
+<title>錄音轉文字</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbf8f3,#14171c);--card:light-dark(#fff,#1d2128);--ink:light-dark(#1d2430,#eef0f3);--mute:light-dark(#5d6573,#a3abb8);--red:light-dark(#c8322a,#e2564a);--hl:light-dark(#ffe27a,#6b5410);--line:light-dark(#e8e2d8,#2c323b);--soft:light-dark(#f4efe6,#232831)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+button,select,textarea{font:inherit;color:inherit}
+button,label.btn{cursor:pointer}
+:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:0 max(4vw,16px)}
+header{background:var(--red);color:#fff;padding:calc(env(safe-area-inset-top) + 20px) 0 22px}
+h1{font:800 32px/1.1 "Outfit","Noto Sans TC",sans-serif;margin:0}
+header p{margin:6px 0 0;opacity:.92;font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-top:16px}
+.stage{display:grid;justify-items:center;text-align:center}
+.big{width:150px;height:150px;border-radius:50%;border:0;background:var(--red);color:#fff;display:grid;place-items:center;box-shadow:0 9px 0 color-mix(in srgb,var(--red) 55%,#000),0 16px 28px rgba(0,0,0,.18)}
+.big svg{width:52px;height:52px}
+.big.on{animation:ring 1.4s infinite}
+@keyframes ring{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--red) 45%,transparent)}100%{box-shadow:0 0 0 24px transparent}}
+.big[disabled]{opacity:.45}
+.stage b{display:block;font-size:19px;margin-top:20px}
+.timer{font:700 28px "Outfit";margin-top:4px}
+.hint{font-size:14px;color:var(--mute);margin:6px 0 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.row>*{flex:1;min-width:200px}
+select{min-height:46px;border:2px solid var(--line);border-radius:12px;background:var(--card);padding:0 10px;font-size:16px}
+.btn{min-height:48px;border-radius:12px;border:2px solid var(--red);background:transparent;color:var(--red);font-weight:700;padding:0 16px;display:inline-grid;place-items:center;text-decoration:none;text-align:center}
+.btn.solid{background:var(--red);color:#fff}
+.hidden{display:none!important}
+.bar{height:10px;border-radius:5px;background:var(--soft);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+textarea{width:100%;min-height:160px;border:2px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--bg);font-size:17px;resize:vertical;margin-top:10px}
+.hist{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}
+.hist button{width:100%;text-align:start;border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:10px 12px;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist small{color:var(--mute);margin-inline-end:8px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>錄音轉文字</h1><p>錄下或上傳聽到的話，轉成文字後貼到「即譯即學」翻譯並教學。</p></div></header>
+<main class="wrap">
+  <div class="card stage">
+    <button class="big" id="rec" aria-label="開始錄音"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <b id="recLabel">按一下開始錄音</b>
+    <div class="timer hidden" id="timer">0:00</div>
+    <p class="hint">再按一次停止，馬上轉成文字。</p>
+    <div class="row" style="width:100%">
+      <label class="btn" for="file">上傳錄音檔</label>
+      <input type="file" id="file" class="hidden" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.aac,.ogg,.webm">
+    </div>
+  </div>
+
+  <div class="card">
+    <strong>辨識設定</strong>
+    <div class="row">
+      <select id="lang" aria-label="錄音裡說的語言">
+        <option value="english">說的是：英文</option><option value="german">說的是：德文</option><option value="chinese">說的是：中文</option>
+        <option value="japanese">說的是：日文</option><option value="korean">說的是：韓文</option><option value="french">說的是：法文</option><option value="spanish">說的是：西班牙文</option>
+      </select>
+      <select id="model" aria-label="辨識模型">
+        <option value="onnx-community/whisper-base">標準（較準）</option>
+        <option value="onnx-community/whisper-tiny">快速（較省流量）</option>
+      </select>
+    </div>
+    <p class="hint">選對語言辨識才準。第一次使用要下載模型（標準約 80MB、快速約 40MB，建議用 Wi-Fi），之後存在手機裡；錄音只在你的裝置上處理，不會上傳。</p>
+    <div class="hidden" id="prog" style="margin-top:12px"><span id="msg"></span><div class="bar"><i id="bar"></i></div></div>
+  </div>
+
+  <div class="card">
+    <strong>轉出來的文字</strong>
+    <textarea id="out" placeholder="辨識結果會出現在這裡，可以直接修改。"></textarea>
+    <div class="row">
+      <button class="btn" id="copy">複製文字</button>
+      <a class="btn solid" id="go" href="https://claude.ai/artifact/JNtrzkfDTiS2dLm54PKfxn">複製並開啟即譯即學</a>
+    </div>
+    <p class="hint">開啟後到「聽翻」分頁，在「聽到的內容」貼上，再按「翻譯並教我」。</p>
+  </div>
+
+  <div class="card" id="histCard">
+    <strong>最近的紀錄</strong>
+    <ul class="hist" id="hist"></ul>
+  </div>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const MAXS=20*60;
+let worker=null,busy=false,mr=null,chunks=[],t0=0,tick=null;
+
+/* 記住設定 */
+try{$('#lang').value=localStorage.getItem('asr-lang')||'english';$('#model').value=localStorage.getItem('asr-model')||'onnx-community/whisper-base'}catch(e){}
+$('#lang').onchange=()=>{try{localStorage.setItem('asr-lang',$('#lang').value)}catch(e){}};
+$('#model').onchange=()=>{try{localStorage.setItem('asr-model',$('#model').value)}catch(e){};if(worker){worker.terminate();worker=null}};
+
+function show(m,p){$('#prog').classList.remove('hidden');$('#msg').textContent=m;if(p!=null)$('#bar').style.width=Math.max(2,Math.min(100,p))+'%'}
+
+/* 辨識程式跑在背景執行緒，畫面不會卡住 */
+const WORKER=`
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/dist/transformers.min.js';
+env.allowLocalModels = false;
+env.backends.onnx.wasm.numThreads = 1;
+let cur = null, asrP = null;
+function load(model){
+  if (asrP && cur === model) return asrP;
+  cur = model; const prog = {};
+  asrP = pipeline('automatic-speech-recognition', model, {
+    device: 'wasm', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
+    progress_callback: p => { if (p.status === 'progress' && p.file && p.total) { prog[p.file] = [p.loaded, p.total]; let l = 0, t = 0; for (const k in prog) { l += prog[k][0]; t += prog[k][1]; } postMessage({ type: 'load', loaded: l, total: t }); } }
+  });
+  asrP.catch(() => { asrP = null; });
+  return asrP;
+}
+const rms = a => { let s = 0; for (let i = 0; i < a.length; i += 4) s += a[i] * a[i]; return Math.sqrt(s / (a.length / 4)); };
+onmessage = async e => {
+  const { audio, language, model } = e.data;
+  try {
+    const asr = await load(model);
+    postMessage({ type: 'ready' });
+    const SR = 16000, step = SR * 28, n = Math.max(1, Math.ceil(audio.length / step)), out = [];
+    for (let i = 0; i < n; i++) {
+      const seg = audio.subarray(i * step, Math.min(audio.length, (i + 1) * step));
+      if (seg.length > SR * 0.5 && rms(seg) > 0.004) {
+        const r = await asr(seg, { task: 'transcribe', language });
+        const t = (r && r.text || '').trim(); if (t) out.push(t);
+      }
+      postMessage({ type: 'part', done: i + 1, total: n, text: out.join(' ') });
+    }
+    postMessage({ type: 'done', text: out.join(' ') });
+  } catch (err) { postMessage({ type: 'error', message: String(err && err.message || err) }); }
+};`;
+function getWorker(){if(!worker)worker=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})),{type:'module'});return worker}
+
+async function decode(buf){
+  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();
+  let ab;try{ab=await new Promise((ok,no)=>{const p=ctx.decodeAudioData(buf,ok,no);if(p&&p.then)p.then(ok,no)})}finally{try{ctx.close()}catch(e){}}
+  const dur=Math.min(ab.duration,MAXS),off=new OfflineAudioContext(1,Math.ceil(dur*16000),16000);
+  const src=off.createBufferSource();src.buffer=ab;src.connect(off.destination);src.start(0,0,dur);
+  return {audio:(await off.startRendering()).getChannelData(0),dur:ab.duration,cut:ab.duration>MAXS};
+}
+
+async function transcribe(buf){
+  if(busy)return;busy=true;$('#rec').disabled=true;
+  try{
+    show('讀取錄音中…',3);
+    let d;try{d=await decode(buf)}catch(x){throw new Error('decode')}
+    const mins=Math.max(1,Math.round(d.dur/60));
+    show(`錄音約 ${mins} 分鐘${d.cut?'（只辨識前 20 分鐘）':''}，準備辨識…`,5);
+    $('#out').value='';
+    const text=await new Promise((ok,no)=>{
+      const w=getWorker();
+      w.onmessage=({data:m})=>{
+        if(m.type==='load')show(`下載辨識模型：${(m.loaded/1048576).toFixed(0)} / ${(m.total/1048576).toFixed(0)} MB（只有第一次）`,5+m.loaded/m.total*35);
+        else if(m.type==='ready')show('辨識中…',42);
+        else if(m.type==='part'){show(`辨識中… ${m.done} / ${m.total} 段`,42+m.done/m.total*58);$('#out').value=m.text}
+        else if(m.type==='done')ok(m.text);
+        else if(m.type==='error')no(new Error(m.message));
+      };
+      w.onerror=ev=>{ev.preventDefault&&ev.preventDefault();no(new Error('worker'))};
+      w.postMessage({audio:d.audio,language:$('#lang').value,model:$('#model').value},[d.audio.buffer]);
+    });
+    if(!text.trim())show('沒有聽到清楚的說話聲，換一段錄音試試。',100);
+    else{$('#out').value=text;show('完成！可以複製到即譯即學了。',100);addHist(text)}
+  }catch(x){
+    show(x.message==='decode'?'這個檔案讀不出來，請改用 m4a、mp3 或 wav。':'辨識失敗，請檢查網路後再試一次（第一次需要下載模型）。',100);
+    if(x.message!=='decode'&&worker){worker.terminate();worker=null}
+  }
+  busy=false;$('#rec').disabled=false;
+}
+
+/* 上傳 */
+$('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)transcribe(await f.arrayBuffer())};
+
+/* 錄音 */
+function setRecUI(on){$('#rec').classList.toggle('on',on);$('#recLabel').textContent=on?'錄音中… 再按一下停止':'按一下開始錄音';$('#timer').classList.toggle('hidden',!on)}
+$('#rec').onclick=async()=>{
+  if(mr&&mr.state==='recording'){mr.stop();return}
+  if(busy)return;
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true}})}
+  catch(e){show('無法使用麥克風。請在瀏覽器設定允許麥克風，或改用「上傳錄音檔」。',0);return}
+  chunks=[];mr=new MediaRecorder(stream);
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearInterval(tick);setRecUI(false);
+    const blob=new Blob(chunks,{type:mr.mimeType||'audio/mp4'});transcribe(await blob.arrayBuffer())};
+  mr.start(1000);t0=Date.now();setRecUI(true);
+  tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('#timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(s>=MAXS)mr.stop()},500);
+};
+
+/* 複製 */
+async function copy(){const t=$('#out').value.trim();if(!t)return false;try{await navigator.clipboard.writeText(t);return true}catch(e){$('#out').select();try{return document.execCommand('copy')}catch(x){return false}}}
+$('#copy').onclick=async()=>{const ok=await copy();$('#copy').textContent=ok?'已複製':'請長按文字手動複製';setTimeout(()=>$('#copy').textContent='複製文字',2000)};
+$('#go').onclick=e=>{const t=$('#out').value.trim();if(!t)return;e.preventDefault();copy().finally(()=>{location.href=$('#go').href})};
+
+/* 最近紀錄（只存在這支手機） */
+function getHist(){try{return JSON.parse(localStorage.getItem('asr-hist')||'[]')}catch(e){return []}}
+function addHist(t){const h=[{t,ts:Date.now()},...getHist()].slice(0,10);try{localStorage.setItem('asr-hist',JSON.stringify(h))}catch(e){}renderHist()}
+function renderHist(){
+  const h=getHist();$('#histCard').classList.toggle('hidden',!h.length);
+  const ul=$('#hist');ul.textContent='';
+  h.forEach(x=>{const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small');
+    s.textContent=new Date(x.ts).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    b.append(s,document.createTextNode(x.t));b.onclick=()=>{$('#out').value=x.t;window.scrollTo({top:$('#out').offsetTop-80,behavior:'smooth'})};
+    li.append(b);ul.append(li)});
+}
+renderHist();
+}
+</script>
+</body>
+</html>
