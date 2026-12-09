@@ -597,6 +597,12 @@ body.plan-free .skinchip[data-pro] { opacity: .55; }
 .plancmp td.n { color: var(--muted); }
 .plancur { outline: 3px solid var(--accent); outline-offset: -3px; }
 .role-link { font-size: 17px; }
+.devblock { position: fixed; inset: 0; z-index: 9000; background: var(--bg); overflow: auto; padding: 24px 16px; display: flex; align-items: flex-start; justify-content: center; }
+.devblock[hidden] { display: none; }
+.devblock > .card { max-width: 560px; width: 100%; }
+.devlist { list-style: none; margin: 0; padding: 0; }
+.devrow { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 17px; }
+.devrow .planbadge { font-size: 14px; padding: 2px 8px; }
 body.role-admin #v-admin .titles .back { display: none; }
 @media (min-width: 700px) { #v-kitchen .orders { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }
 </style>
@@ -774,6 +780,14 @@ body.role-admin #v-admin .titles .back { display: none; }
   </div>
 </div>
 
+<!-- 免费版装置上限／装置被移除 -->
+<div class="devblock" id="devblock" hidden>
+  <div class="card stack" role="alertdialog" aria-labelledby="db-title">
+    <h2 id="db-title"></h2>
+    <div id="db-body"></div>
+    <div class="tools" id="db-tools"></div>
+  </div>
+</div>
 <!-- 进阶版功能提示 -->
 <div class="sheet" id="prosheet" hidden>
   <div class="scrim" data-act="pro-close"></div>
@@ -812,6 +826,7 @@ body.role-admin #v-admin .titles .back { display: none; }
         <button type="button" id="at-pass" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="pass">密码</button>
         <button type="button" id="at-reset" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="reset">重置今天</button>
         <button type="button" id="at-plan" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="plan">方案（免费／进阶）</button>
+        <button type="button" id="at-devices" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="devices">装置</button>
       </div>
       <button type="button" class="btn-sm" id="admin-lock" data-act="admin-lock">锁定</button>
     </div>
@@ -951,6 +966,9 @@ body.role-admin #v-admin .titles .back { display: none; }
       </div>
     </div>
 
+    <div class="stack" id="panel-devices" hidden>
+      <div class="card stack" id="dev-box"></div>
+    </div>
     <div class="stack" id="panel-plan" hidden>
       <div class="card stack" id="plan-box"></div>
     </div>
@@ -2859,7 +2877,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function showAdminTab() {
     if (!isPro() && adminTab === "voice") adminTab = "stats";
-    ["stats", "menu", "reset", "pass", "shop", "tables", "voice", "plan"].forEach(function (t) { $("#panel-" + t).hidden = adminTab !== t; });
+    ["stats", "menu", "reset", "pass", "shop", "tables", "voice", "plan", "devices"].forEach(function (t) { $("#panel-" + t).hidden = adminTab !== t; });
     Array.prototype.forEach.call(document.querySelectorAll('#admin-body [data-act="admin-tab"]'), function (c) {
       c.setAttribute("aria-checked", c.getAttribute("data-value") === adminTab ? "true" : "false");
     });
@@ -2870,6 +2888,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (adminTab === "tables") renderTablesForm();
     if (adminTab === "voice") renderVoiceAdmin();
     if (adminTab === "plan") renderPlan();
+    if (adminTab === "devices") renderDevices();
   }
 
   /* ---------- 管理者：统计 ---------- */
@@ -3464,6 +3483,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var PLAN_ROWS = [
     ["点餐、出餐、出餐看板", "✓", "✓"],
     ["客人排队扫码点餐", "✓", "✓"],
+    ["可使用的装置（手机、平板）", "最多 2 台", "不限"],
     ["菜单品项", "最多 " + PLAN_FREE_MAX_ITEMS + " 个", "不限"],
     ["统计", "今天、昨天", "再加近 7 天、2 周、1 个月、自订区间"],
     ["桌位 QR 码（1–50 桌）", "—", "✓"],
@@ -3488,6 +3508,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (typeof adminUnlocked !== "undefined" && adminUnlocked && currentView === "admin") showAdminTab();
     }
     if (adminTab === "plan") renderPlan();
+    if (typeof devEval === "function") devEval();
   }
   function proNeed(name) {
     var canGo = APP_ROLE !== "staff";
@@ -3521,13 +3542,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var notice = writeNotice();
     if (!db || notice) { say(notice || "没有连上资料库，无法切换。"); return; }
     saveShopPatch({ plan: p }).then(function () {
-      showToast(p === "pro" ? "已改用进阶版（试用）" : "已改回免费版", true, false, 2500);
+      showToast(p === "pro" ? "已改用进阶版（试用）" : "已改回免费版", false, false, 2500);
     }).catch(function () { say("没有切换成功，请检查网络再试一次。"); });
   }
   document.addEventListener("click", function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"]') : null;
+    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"],[data-act="dev-remove"],[data-act="dev-leave"],[data-act="dev-rejoin"]') : null;
     if (!t) return;
     var act = t.getAttribute("data-act");
+    if (act === "dev-remove" || act === "dev-leave" || act === "dev-rejoin") {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (act === "dev-remove") devRemove(t.getAttribute("data-uid"));
+      else if (act === "dev-rejoin") { location.hash = "#"; location.reload(); }
+      else if (confirm("这台设备要退出这家店吗？（资料不会被删除，之后输入店家代码可再回来。）")) { try { localStorage.removeItem("xlb-store"); localStorage.removeItem("xlbShopOK"); localStorage.removeItem("xlb-key"); } catch (err) {} location.hash = "#"; location.reload(); }
+      return;
+    }
     if (act === "pro-close" || act === "pro-go" || act === "plan-set") {
       e.preventDefault(); e.stopImmediatePropagation();
       if (act === "plan-set") { setPlan(t.getAttribute("data-value") === "free" ? "free" : "pro"); return; }
@@ -3557,6 +3585,118 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
   }
   applyRole();
+  /* ---------- 装置数：免费版最多 2 台「使用者端」装置（手机、平板都算），进阶版不限 ----------
+     每台装置在 stores/<店>/staff/<uid> 记下种类与最后使用时间；开过使用者端的标 useStaff。
+     免费版依加入先后，前 2 台可以用，之后加入的会看到「超过上限」画面。只开后台端的装置不算台数。
+     客人的手机（扫 QR 码）不是员工装置，不算。 */
+  var PLAN_FREE_MAX_DEVICES = 2;
+  var devAll = [], devSelfSeen = false, devUnsub = null, devFdb = null, devShown = "";
+  function devKind() {
+    var u = navigator.userAgent || "";
+    if (/iPad|Tablet/i.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) || (/Android/i.test(u) && !/Mobile/i.test(u))) return "平板";
+    if (/Mobi|iPhone|iPod|Android/i.test(u)) return "手机";
+    return "电脑";
+  }
+  function devOs() {
+    var u = navigator.userAgent || "";
+    if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return "iOS";
+    if (/Android/i.test(u)) return "Android";
+    if (/Windows/i.test(u)) return "Windows";
+    if (/Macintosh/i.test(u)) return "Mac";
+    return "";
+  }
+  function devIcon(k) { return k === "平板" ? "📱▭" : k === "电脑" ? "💻" : "📱"; }
+  function devUsers() {
+    return devAll.filter(function (x) { return x.useStaff; }).sort(function (a, b) { return (a.at || 0) - (b.at || 0) || (a.uid < b.uid ? -1 : 1); });
+  }
+  function devStart(fdb) {
+    if (MODE_CLAUDE || !fdb || !storeId || !authUid || urlStore || devUnsub) return;
+    devFdb = fdb;
+    var col = fdb.collection("stores/" + storeId + "/staff");
+    var mine = { kind: devKind(), os: devOs(), lastSeen: Date.now() };
+    if (APP_ROLE !== "admin") mine.useStaff = true;
+    col.doc(authUid).set(mine, { merge: true }).catch(function () {});
+    devUnsub = col.onSnapshot(function (s) {
+      devAll = s.docs.map(function (d) { var x = d.data() || {}; x.uid = d.id; return x; });
+      var me = devAll.some(function (x) { return x.uid === authUid; });
+      if (me) devSelfSeen = true;
+      if (!me && devSelfSeen && !s.metadata.fromCache) { devKicked(); return; }
+      devEval();
+    }, function (err) {
+      /* 被后台移除后，这台不再是员工装置，读名单会被拒绝：确认自己的登记真的不见了，就退出这家店。 */
+      if (!devSelfSeen || !err || err.code !== "permission-denied") return;
+      col.doc(authUid).get().then(function (d) { if (!d.exists) devKicked(); }).catch(function () {});
+    });
+  }
+  function devEval() {
+    if (devShown === "kicked") return;
+    var over = false;
+    if (devUnsub && APP_ROLE !== "admin" && !isPro()) {
+      var u = devUsers(), idx = -1;
+      for (var i = 0; i < u.length; i++) if (u[i].uid === authUid) idx = i;
+      over = idx >= PLAN_FREE_MAX_DEVICES;
+    }
+    devBlock(over ? "over" : "");
+    if (typeof adminTab !== "undefined" && adminTab === "devices") renderDevices();
+  }
+  function devLine(x) {
+    var t = x.lastSeen ? new Date(x.lastSeen) : null;
+    return devIcon(x.kind) + " " + esc((x.kind || "装置") + (x.os ? "（" + x.os + "）" : "")) +
+      (t ? "　最后使用 " + (t.getMonth() + 1) + "/" + t.getDate() + " " + String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0") : "");
+  }
+  function devBlock(kind) {
+    var el = $("#devblock"); if (!el) return;
+    devShown = kind;
+    if (!kind) { el.hidden = true; return; }
+    if (kind === "kicked") {
+      $("#db-title").textContent = "这台装置已被移除";
+      $("#db-body").innerHTML = "<p>店家负责人在后台端把这台装置移除了，所以这台已经退出这家店。</p><p>如果要再使用，请输入<b>完整的店家代码</b>（包含「-」后面的 6 码）重新加入。</p>";
+      $("#db-tools").innerHTML = '<button type="button" class="send" data-act="dev-rejoin">重新输入店家代码</button>';
+    } else {
+      var u = devUsers().slice(0, PLAN_FREE_MAX_DEVICES);
+      $("#db-title").textContent = "免费版最多 " + PLAN_FREE_MAX_DEVICES + " 台装置";
+      $("#db-body").innerHTML = "<p>这家店用的是<b>免费版</b>，最多 " + PLAN_FREE_MAX_DEVICES + " 台手机或平板可以使用（例如 2 台手机，或 1 台手机加 1 台平板）。现在在用的是：</p>" +
+        '<ul class="vsum">' + u.map(function (x) { return "<li>" + devLine(x) + "</li>"; }).join("") + "</ul>" +
+        "<p>要用这台，请店家负责人打开<b>后台端 →「装置」</b>移除一台不用的，或在<b>后台端 →「方案」</b>改用进阶版（装置不限台数）。处理好后这里会自动解除。</p>";
+      $("#db-tools").innerHTML = '<button type="button" class="ghost" data-act="dev-leave">这台退出这家店</button>';
+    }
+    el.hidden = false;
+  }
+  function devKicked() {
+    try { localStorage.removeItem("xlb-store"); localStorage.removeItem("xlb-key"); localStorage.removeItem("xlbShopOK"); } catch (e) {}
+    if (devUnsub) { try { devUnsub(); } catch (e) {} }
+    devBlock("kicked");
+  }
+  function renderDevices() {
+    var box = $("#dev-box"); if (!box) return;
+    if (!devUnsub) {
+      box.innerHTML = "<h3>装置</h3><p class=\"note\">这个版本（Claude 版、电脑当主机或没有店家代码的旧版）不记录装置台数。</p>";
+      return;
+    }
+    var users = devUsers(), others = devAll.filter(function (x) { return !x.useStaff; });
+    var lim = isPro() ? 0 : PLAN_FREE_MAX_DEVICES;
+    var row = function (x, i) {
+      var st = !x.useStaff ? '<span class="planbadge free">只用后台端，不算台数</span>'
+        : (lim && i >= lim ? '<span class="planbadge free">超过免费版上限，停用中</span>' : '<span class="planbadge">使用中</span>');
+      return '<li class="devrow"><div>' + devLine(x) + (x.uid === authUid ? "　<b>（这台）</b>" : "") +
+        '<br><span class="note">加入 ' + (x.at ? new Date(x.at).toLocaleDateString() : "—") + "</span>　" + st + "</div>" +
+        '<button type="button" class="btn-sm" data-act="dev-remove" data-uid="' + esc(x.uid) + '">移除</button></li>';
+    };
+    box.innerHTML = "<h3>装置</h3>" +
+      "<p>使用者端装置（点餐、出餐、出餐看板）：<b>" + users.length + "</b> 台" +
+      (lim ? "　免费版上限 <b>" + lim + "</b> 台" : "　进阶版不限台数") + "</p>" +
+      '<ul class="devlist">' + users.map(row).join("") + others.map(function (x) { return row(x, 0); }).join("") + "</ul>" +
+      '<p class="note">免费版依加入先后，前 ' + PLAN_FREE_MAX_DEVICES + " 台可以用。移除一台后，那台会立刻退出这家店，要再输入完整店家代码才能回来；排在后面的装置会自动补上。客人扫 QR 码用的手机不算台数。</p>";
+  }
+  function devRemove(uid) {
+    var x = devAll.filter(function (d) { return d.uid === uid; })[0];
+    var self = uid === authUid;
+    if (!confirm((self ? "这是你现在用的这台。" : "") + "确定要移除「" + (x ? (x.kind || "装置") + (x.os ? "（" + x.os + "）" : "") : "这台装置") + "」吗？移除后它会退出这家店。")) return;
+    var f = devFdb || getFdb(); if (!f) return;
+    f.doc("stores/" + storeId + "/staff/" + uid).delete().then(function () {
+      showToast("已移除装置", false, false, 2500);
+    }).catch(function () { showToast("没有移除成功，请检查网络再试一次。", false, true, 3500); });
+  }
   /* ---------- 路由 ---------- */
   function route() {
     var h = location.hash.replace("#", "").replace(/\/s-(?:[A-Z2-9]{6,12}|-)$/, "");
@@ -3969,6 +4109,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       try { db = makeDb(fdb0, storeId ? "stores/" + storeId + "/" : ""); canWrite = true; } catch (e) { db = null; }
       finishInit();
       var sc = $("#store-code"); if (sc) sc.textContent = fullCode();
+      if (db) devStart(fdb0);
     });
   }
   function loadFirebaseThen(cb) {
