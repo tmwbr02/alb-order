@@ -1093,7 +1093,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   };
   var HOT_RE = /辣椒|双辣|大辣|辣油/;
   /* 付款方式：要增减就改这一行（第一个是出餐默认的收款方式）。 */
-  var PAY_METHODS = ["现金", "信用卡", "手机支付", "转账", "其他"];
+  var PAY_METHODS = ["现金", "LINE Pay", "街口支付", "信用卡", "转账", "其他"];
   var CASH_BILLS = [50, 100, 200, 500, 1000, 2000];
   var SPLIT = ["正常", "一分二", "一分三", "两份装成一份"];
   function I(g, name, unit, price, o) {
@@ -1421,7 +1421,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     MYR: [5, 10, 20, 50, 100], SGD: [5, 10, 50, 100], INR: [10, 20, 50, 100, 200, 500], AUD: [5, 10, 20, 50, 100], CAD: [5, 10, 20, 50, 100],
     NZD: [5, 10, 20, 50, 100], MXN: [20, 50, 100, 200, 500], BRL: [5, 10, 20, 50, 100], CHF: [10, 20, 50, 100]
   };
-  var DEFAULT_PAY = ["现金", "信用卡", "手机支付", "转账", "其他"];
+  var DEFAULT_PAY = ["现金", "LINE Pay", "街口支付", "信用卡", "转账", "其他"];
   var baseCode = "TWD", viewCode = "";
   try { viewCode = localStorage.getItem("xlb-cur") || ""; } catch (e0) {}
   function curRow(c) {
@@ -1686,6 +1686,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var pickupKeep = 0;
   var rush = false;
   var phoneTail = "";
+  /* 外送单：平台（Uber Eats、foodpanda…）与平台单号末码。外送单由平台付款，出餐时直接记成「已收款·平台名称」。 */
+  var DLV_PLATS = ["Uber Eats", "foodpanda", "其他外送"];
+  var dlvPlat = DLV_PLATS[0], dlvNo = "";
+  function dlvText(o) { return "外送 · " + (o.dlvPlat || "外送平台") + (o.dlvNo ? " #" + o.dlvNo : ""); }
   var editingId = null;
   var editingNo = 0;
   var sheetView = "cart";
@@ -1792,11 +1796,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return c + "（还有 " + m + " 分）";
   }
   function dineLabel(o) {
-    var t = o.dine === "电话预约" && o.pickupAt ? "电话预约 " + clock(o.pickupAt) + " 取餐" : o.dine;
+    var t = o.dine === "电话预约" && o.pickupAt ? "电话预约 " + clock(o.pickupAt) + " 取餐" : o.dine === "外送" ? dlvText(o) : o.dine;
     if (o.dine === "电话预约" && o.phoneTail) t += "（末码 " + o.phoneTail + "）";
     return (o.rush ? "插单 · " : "") + (o.table ? "桌号 " + o.table + " · " : "") + t;
   }
-  function resetPickup() { pickupMode = "30"; pickupCustom = ""; pickupKeep = 0; phoneTail = ""; rush = false; }
+  function resetPickup() { pickupMode = "30"; pickupCustom = ""; pickupKeep = 0; phoneTail = ""; rush = false; dlvNo = ""; }
   function resolvePickup() {
     if (pickupMode === "custom") {
       var m = /^(\d{1,2}):(\d{2})$/.exec(pickupCustom);
@@ -1810,6 +1814,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return { at: Date.now() + Number(pickupMode) * MIN };
   }
   function pickupRowHTML() {
+    if (dine === "外送") {
+      return radioRow("外送平台", DLV_PLATS.map(function (p) { return [p, p]; }), dlvPlat, "dlvp") +
+        '<div class="stack" style="gap:10px;margin-top:6px"><p class="field-label">平台单号末码（可不填，方便对单）</p><input type="text" id="dlv-no" class="inp pk-time" autocapitalize="characters" maxlength="8" autocomplete="off" placeholder="例如 3F2A" aria-label="外送平台单号末码，可不填" value="' + esc(dlvNo) + '"></div>' +
+        '<p class="note">外送单由平台付款，出餐时会直接记成「已收款 · ' + esc(dlvPlat) + '」，晚上对帐依平台分开。</p>';
+    }
     if (dine !== "电话预约") return "";
     return radioRow("来电取餐时间", [["15", "15分钟后"], ["30", "30分钟后"], ["45", "45分钟后"], ["60", "1小时后"], ["custom", "指定时间"]], pickupMode, "pk") +
       (pickupMode === "custom" ? '<div class="stack" style="margin-top:10px"><input type="time" id="pickup-time" class="inp pk-time" aria-label="指定取餐时间" value="' + esc(pickupCustom) + '"></div>' : "") +
@@ -2246,7 +2255,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     body.innerHTML = '<ul class="lines">' + cart.map(lineHTML).join("") + "</ul>" +
       radioRow("餐具", [["要餐具", "要餐具"], ["不要餐具", "不要餐具"], ["自备餐具", "自备餐具"]], cutlery, "cut") +
       radioRow("塑胶袋", [["要塑胶袋", "要塑胶袋"], ["不要塑胶袋", "不要塑胶袋"]], bag, "bag") +
-      radioRow("用餐方式", [["外带", "外带"], ["内用", "内用（不外带）"], ["电话预约", "电话预约单"]], dine, "dine") + pickupRowHTML() +
+      radioRow("用餐方式", [["外带", "外带"], ["内用", "内用（不外带）"], ["电话预约", "电话预约单"], ["外送", "外送单"]], dine, "dine") + pickupRowHTML() +
       radioRow("插单", [["0", "一般"], ["1", "插单（先做）"]], rush ? "1" : "0", "rush") +
       (sendError ? '<p class="err" style="margin-top:14px">' + esc(sendError) + "</p>" : "") +
       (notice ? '<p class="err" style="margin-top:14px">' + esc(notice) + "</p>" : "") +
@@ -2314,7 +2323,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (lastOrder && lastOrder.id === id) lastOrder = null;
     if (!cart.length && !editingId && !sending) {
       cart = b.cart; cutlery = b.cutlery; bag = b.bag; dine = b.dine;
-      pickupMode = b.pickupMode; pickupCustom = b.pickupCustom; pickupKeep = b.pickupKeep; phoneTail = b.phoneTail; rush = b.rush;
+      pickupMode = b.pickupMode; pickupCustom = b.pickupCustom; pickupKeep = b.pickupKeep; phoneTail = b.phoneTail; rush = b.rush; if (b.dlvPlat) { dlvPlat = b.dlvPlat; dlvNo = b.dlvNo || ""; }
       sheetView = "cart"; sendError = msg;
       updateBar(); renderSheet(); $("#sheet").hidden = false;
     } else {
@@ -2342,6 +2351,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var pickupAt = pk ? pk.at : null;
     var tail = dine === "电话预约" ? phoneTail.replace(/\D/g, "").slice(0, 4) : "";
     var rushNow = !!rush;
+    var dl = dine === "外送" ? { dlvPlat: dlvPlat, dlvNo: dlvNo.slice(0, 8) } : { dlvPlat: null, dlvNo: null };
     sending = true; sendError = ""; renderSheet();
     var lines = cart.map(function (l) {
       var it = byId[l.itemId];
@@ -2353,7 +2363,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var ref = db.doc("orders/" + editingId);
         var cur = await ref.get();
         if (!cur.exists || cur.data().status !== "pending") throw new Error("locked");
-        await ref.update({ lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, editedAt: Date.now() });
+        await ref.update({ lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, dlvPlat: dl.dlvPlat, dlvNo: dl.dlvNo, editedAt: Date.now() });
         lastOrder = { no: editingNo, lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, edited: true };
         editingId = null; editingNo = 0;
       } else {
@@ -2361,14 +2371,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var shownNo = pickShown();
         var id = "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         var createdAt = Date.now();
-        var backup = { cart: cart, cutlery: cutlery, bag: bag, dine: dine, pickupMode: pickupMode, pickupCustom: pickupCustom, pickupKeep: pickupKeep, phoneTail: phoneTail, rush: rush };
+        var backup = { cart: cart, cutlery: cutlery, bag: bag, dine: dine, dlvPlat: dlvPlat, dlvNo: dlvNo, pickupMode: pickupMode, pickupCustom: pickupCustom, pickupKeep: pickupKeep, phoneTail: phoneTail, rush: rush };
         var tableNow = custTable;
+        /* 订单在背景存档，下面会先把表单重设；所以这里先把这张单的选项记下来，避免存成预设值。 */
+        var cutNow = cutlery, bagNow = bag, dineNow = dine;
         lastOrder = { id: id, table: cu ? (custTable || 0) : 0, shown: shownNo, no: 0, lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, edited: false };
         if (cu) { myIds.push(id); saveMyIds(); renderCustMine(); }
         saveChain = saveChain.then(async function () {
           try {
             var no = await nextNumber();
-            await db.doc("orders/" + id).set(Object.assign({ no: no, shown: shownNo, day: dayKey(), createdAt: createdAt, status: "pending", total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, lines: lines }, authUid ? { uid: authUid } : {}, cu ? { dine: tableNow ? "内用" : "外带", cutlery: "要餐具", bag: tableNow ? "不要塑胶袋" : "要塑胶袋", table: tableNow || 0, src: tableNow ? "customer" : "queue" } : {}));
+            await db.doc("orders/" + id).set(Object.assign({ no: no, shown: shownNo, day: dayKey(), createdAt: createdAt, status: "pending", total: orderTotal, cutlery: cutNow, bag: bagNow, dine: dineNow, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, lines: lines }, dl.dlvPlat ? dl : {}, authUid ? { uid: authUid } : {}, cu ? { dine: tableNow ? "内用" : "外带", cutlery: "要餐具", bag: tableNow ? "不要塑胶袋" : "要塑胶袋", table: tableNow || 0, src: tableNow ? "customer" : "queue" } : {}));
             if (lastOrder && lastOrder.id === id) { lastOrder.no = no; if (!shownNo && sheetView === "done") renderSheet(); }
           } catch (e2) {
             saveFailed(id, shownNo, backup, e2 && e2.message === "busy" ? "现在太多人同时送单，" : "");
@@ -2415,6 +2427,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     dine = o.dine || "外带";
     if (o.pickupAt) { pickupMode = "custom"; pickupCustom = clock(o.pickupAt); pickupKeep = o.pickupAt; } else resetPickup();
     rush = !!o.rush; phoneTail = o.phoneTail || "";
+    if (o.dine === "外送") { dlvPlat = o.dlvPlat || dlvPlat; dlvNo = o.dlvNo || ""; }
     showEditBar();
     updateBar();
     openSheet("cart");
@@ -2505,7 +2518,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       todayOrders = snap.docs.map(function (d) {
         var x = d.data();
         return {
-          id: d.id, no: x.no, createdAt: x.createdAt, status: x.status, total: x.total, payStatus: x.payStatus || "", payMethod: x.payMethod || "", doneAt: x.doneAt || 0, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, autoClosed: !!x.autoClosed,
+          id: d.id, no: x.no, createdAt: x.createdAt, status: x.status, total: x.total, payStatus: x.payStatus || "", payMethod: x.payMethod || "", doneAt: x.doneAt || 0, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", dlvPlat: x.dlvPlat || "", dlvNo: x.dlvNo || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, autoClosed: !!x.autoClosed,
           cutlery: x.cutlery, bag: x.bag, editedAt: x.editedAt,
           lines: (x.lines || []).map(function (l) { return { name: l.name, unit: l.unit, qty: l.qty, opts: l.opts || [], price: l.price }; })
         };
@@ -2529,7 +2542,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (o.table) tags.push('<span class="pill dine">' + esc(tableLabel(o.table)) + "</span>");
     if (o.src === "customer") tags.push('<span class="pill phone">客人扫码点餐</span>');
     if (o.src === "queue") tags.push('<span class="pill phone">客人排队点餐</span>');
-    if (o.dine && o.dine !== "外带") tags.push('<span class="pill' + (o.dine === "内用" ? " dine" : o.dine === "电话预约" ? " phone" : "") + '">' + esc(o.dine) + "</span>");
+    if (o.dine && o.dine !== "外带") tags.push('<span class="pill' + (o.dine === "内用" ? " dine" : o.dine === "电话预约" || o.dine === "外送" ? " phone" : "") + '">' + esc(o.dine === "外送" ? dlvText(o) : o.dine) + "</span>");
     /* 出餐卡片只标示「例外」：要餐具、要塑胶袋是预设，不再占位置 */
     if (o.cutlery && o.cutlery !== "要餐具") tags.push('<span class="pill ice">' + esc(o.cutlery) + "</span>");
     if (o.bag && o.bag !== "要塑胶袋") tags.push('<span class="pill ice">' + esc(o.bag) + "</span>");
@@ -2545,10 +2558,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       waitHTML + "</div>" +
       '<ul class="items">' + items + "</ul>" +
       (tags.length ? '<div class="pills tagrow">' + tags.join("") + "</div>" : "") +
-      '<div class="kfoot"><p class="due"><span>应收</span><b>' + money(orderValue(o)) + "</b></p>" +
+      (o.dine === "外送"
+        ? '<div class="kfoot"><p class="due"><span>' + esc(o.dlvPlat || "平台") + ' 已付</span><b>' + money(orderValue(o)) + "</b></p>" +
+          '<button type="button" class="done" data-act="done-dlv" data-id="' + esc(o.id) + '"' + (canWrite === false ? " disabled" : "") + ">出餐<small>交给外送员</small></button></div></article>"
+        : "") +
+      (o.dine === "外送" ? "" : '<div class="kfoot"><p class="due"><span>应收</span><b>' + money(orderValue(o)) + "</b></p>" +
       '<button type="button" class="done" data-act="done-front" data-id="' + esc(o.id) + '"' + (canWrite === false ? " disabled" : "") + ">出餐<small>前面收款</small></button>" +
       '<div class="subacts"><button type="button" class="btn-sm" data-act="done" data-id="' + esc(o.id) + '"' + (canWrite === false ? " disabled" : "") + ">我收现金</button>" +
-      '<button type="button" class="btn-sm" data-act="pay-open" data-id="' + esc(o.id) + '"' + (canWrite === false ? " disabled" : "") + ">其他支付／找零</button></div></div></article>";
+      '<button type="button" class="btn-sm" data-act="pay-open" data-id="' + esc(o.id) + '"' + (canWrite === false ? " disabled" : "") + ">其他支付／找零</button></div></div></article>");
   }
   function renderKitchen() {
     orders.sort(function (a, b) {
@@ -2663,7 +2680,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       orders = snap.docs.map(function (d) {
         var x = d.data();
         if (x.editedAt && seenEdit[d.id] !== x.editedAt) { if (!wasFirst) edited = true; seenEdit[d.id] = x.editedAt; }
-        return { id: d.id, no: x.no, createdAt: x.createdAt, total: x.total, cutlery: x.cutlery, bag: x.bag, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, editedAt: x.editedAt, day: x.day, lines: x.lines || [] };
+        return { id: d.id, no: x.no, createdAt: x.createdAt, total: x.total, cutlery: x.cutlery, bag: x.bag, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", dlvPlat: x.dlvPlat || "", dlvNo: x.dlvNo || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, editedAt: x.editedAt, day: x.day, lines: x.lines || [] };
       });
       if (!snap.metadata.fromCache) {
         clearTimeout(loadTimer);
@@ -3003,7 +3020,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var needN = sumOf(needs), noteK = topOf(notes, 8);
     var totalQty = live.reduce(function (a, o) { return a + o.lines.reduce(function (b, l) { return b + l.qty; }, 0); }, 0);
     var svc = "";
-    [["自备餐具", cut], ["不要餐具", cut], ["不要塑胶袋", bagN], ["内用", dine], ["电话预约", dine]].forEach(function (p) {
+    [["自备餐具", cut], ["不要餐具", cut], ["不要塑胶袋", bagN], ["内用", dine], ["电话预约", dine], ["外送", dine]].forEach(function (p) {
       if (p[1][p[0]]) svc += hbar(p[0], p[1][p[0]], live.length, "ice");
     });
     if (needN || noteK.length || svc) {
@@ -3806,6 +3823,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         c.setAttribute("aria-checked", c === t ? "true" : "false");
       });
       if (act === "dine") { sendError = ""; rerenderKeepScroll(); }
+    } else if (act === "dlvp") {
+      dlvPlat = t.getAttribute("data-value");
+      sendError = "";
+      rerenderKeepScroll();
     } else if (act === "pk") {
       pickupMode = t.getAttribute("data-value");
       sendError = "";
@@ -3944,6 +3965,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       resetToday();
     } else if (act === "done-front") {
       markDone(t.getAttribute("data-id"), { unpaid: true });
+    } else if (act === "done-dlv") {
+      var od = orders.filter(function (x) { return x.id === t.getAttribute("data-id"); })[0];
+      markDone(t.getAttribute("data-id"), { method: (od && od.dlvPlat) || "外送平台" });
     } else if (act === "collect") {
       collectPay(t.getAttribute("data-oid"), { method: PAY_METHODS[0] });
     } else if (act === "pay-open") {
@@ -4023,6 +4047,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         c.setAttribute("aria-checked", Number(c.getAttribute("data-value")) === payFor.received ? "true" : "false");
       });
       updatePayChange();
+    }
+    if (e.target && e.target.id === "dlv-no") {
+      var dv = e.target.value.toUpperCase().replace(/[^0-9A-Z-]/g, "").slice(0, 8);
+      if (dv !== e.target.value) e.target.value = dv;
+      dlvNo = dv;
     }
     if (e.target && e.target.id === "phone-tail") {
       var v = e.target.value.replace(/\D/g, "").slice(0, 4);
@@ -5382,8 +5411,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["台湾啤酒", "Taiwan Beer", "台湾ビール", "대만 맥주", "بيرة تايوان", "בירה טייוואנית", "Bir Taiwan", "Bia Đài Loan", "เบียร์ไต้หวัน", "Taiwan Beer"],
     ["汽水", "Soda", "ソーダ", "탄산음료", "صودا", "סודה", "Soda", "Nước ngọt có ga", "น้ำอัดลม", "Soda"]
   ];
-var TW_CHARS = "说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
-  var TW_TO = "說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
+var TW_CHARS = "帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
+  var TW_TO = "帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
   var TW_PHRASES = {"干锅": "乾鍋", "每台手机都要能上网": "每台手機都要能上網", "分钟": "分鐘", "制作": "製作", "這台是主機": "這台是主機", "新增一台设备": "新增一台設備", "传统饭团": "傳統飯糰", "每台手機都要能上網": "每台手機都要能上網", "每台手机都能上网时使用": "每台手機都能上網時使用", "打印": "列印", "而且兩台手機連在同一個": "而且兩台手機連在同一個", "请确认两台设备在同一个": "請確認兩台設備在同一個", "面条": "麵條", "这台是主机": "這台是主機", "每台手機都能上網時使用": "每台手機都能上網時使用", "台湾": "台灣", "屋台": "屋台", "这台手机好像没有连上": "這台手機好像沒有連上", "尽量在": "儘量在", "汤面": "湯麵", "看到重复出现的备注": "看到重複出現的備註", "面筋": "麵筋", "这台手机要做什么": "這台手機要做什麼", "面包": "麵包", "这台设备要退出这家店吗": "這台設備要退出這家店嗎", "吐司炒面小吃店模板": "吐司炒麵小吃店模板", "刀削面": "刀削麵", "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "备注": "備註", "新增一台员工手机时": "新增一台員工手機時", "一台主机存资料": "一台主機存資料", "担仔面": "擔仔麵", "会用备份取代这台主机目前所有资料": "會用備份取代這台主機目前所有資料", "制作中": "製作中", "请长按文字手动复制": "請長按文字手動複製", "炒面": "炒麵", "这台加入主机": "這台加入主機", "牛肉面": "牛肉麵", "素饭团": "素飯糰", "饭团店模板": "飯糰店模板", "肉松蛋": "肉鬆蛋", "拌面": "拌麵", "与专业丝两个为丽么乌乐习于从价会传体余储关养内写冲决况凉减击刚删别动势区单卖占卤参双变台叶号后吗启咸响团围图圆块备复够头夹妈实宫宽对层屉岚带帮干并库应开弃张弹当录态总惯扬择换摊数断无时显机权条来柠标栏样检残汉汤没浅浆浓温湾炖点炼烧烫热状独猪现电画盐盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶范萝营萨葱虾补装见计订认让议记设词试话该语请诺读调负贡责败账货购贴资趋车转轻载辑输过还这进连选酱里钟钮钱铁销锁锅闭间阅阳际隐页项顿预颗额风饭饮饺饼马鱼鱿鲔鲜鸡麦麺黄龙": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "或把代码复制给主机": "或把代碼複製給主機", "其中一台当": "其中一台當", "台設備": "台設備", "请稍后几分钟再试": "請稍後幾分鐘再試", "或把下面的代码复制给对方": "或把下面的代碼複製給對方", "牛肉炒面": "牛肉炒麵", "資料只存在這台主機的瀏覽器裡": "資料只存在這台主機的瀏覽器裡", "一台主機存資料": "一台主機存資料", "台湾啤酒": "台灣啤酒", "肉松": "肉鬆", "整间店只要一台": "整間店只要一台", "但每台設備都要掃碼配對": "但每台設備都要掃碼配對", "请让这台手机一直开着": "請讓這台手機一直開著", "這台手機的角色": "這台手機的角色", "码或复制贴上": "碼或複製貼上", "面粉": "麵粉", "這台當主機": "這台當主機", "清炖牛肉面": "清燉牛肉麵", "这台手机的角色": "這台手機的角色", "这台设备的角色": "這台設備的角色", "第一次在這台手機打開時需要輸入一次": "第一次在這台手機打開時需要輸入一次", "其中一台當": "其中一台當", "這台手機好像沒有連上": "這台手機好像沒有連上", "台": "台", "麻酱面": "麻醬麵", "整間店只要一台": "整間店只要一台", "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "这台设备透过浏览器连到店里的主机": "這台設備透過瀏覽器連到店裡的主機", "分钟订单数直条图": "分鐘訂單數直條圖", "一并把目前菜单的价格依汇率换算": "一併把目前菜單的價格依匯率換算", "每台手机自己记住": "每台手機自己記住", "凉面": "涼麵", "榨菜肉丝面": "榨菜肉絲麵", "但每台设备都要扫码配对": "但每台設備都要掃碼配對", "这台设备退出这家店": "這台設備退出這家店", "會用備份取代這台主機目前所有資料": "會用備份取代這台主機目前所有資料", "台灣": "台灣", "这台当主机": "這台當主機", "這台手機要做什麼": "這台手機要做什麼", "這台設備透過瀏覽器連到店裡的主機": "這台設備透過瀏覽器連到店裡的主機", "請確認兩台設備在同一個": "請確認兩台設備在同一個", "這台手機的": "這台手機的", "复制": "複製", "肉松蛋饭团": "肉鬆蛋飯糰", "与专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻层屉届岚币带帮干并库应开弃张弹归当录态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检欢残汇汉汤没浅浆浏浓温湾炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见览计订认让议讯记许设识词试话该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭间阅阳际隐页项须顿预颗额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "请改用复制贴上": "請改用複製貼上", "新增一台設備": "新增一台設備", "阳春面": "陽春麵", "意大利面": "義大利麵", "萝卜糕": "蘿蔔糕", "請讓這台手機一直開著": "請讓這台手機一直開著", "烧肉蛋饭团": "燒肉蛋飯糰", "而且两台手机连在同一个": "而且兩台手機連在同一個", "复制回应码": "複製回應碼", "更改后这台设备会重新载入": "更改後這台設備會重新載入", "分钟后": "分鐘後", "各组合并计算": "各組合併計算", "台灣啤酒": "台灣啤酒", "乌龙面": "烏龍麵", "特制备注": "特製備註", "這台加入主機": "這台加入主機", "台设备": "台設備", "每台手機自己記住": "每台手機自己記住", "這台設備的角色": "這台設備的角色", "更改後這台設備會重新載入": "更改後這台設備會重新載入", "豆干": "豆乾", "订单上的付款字段": "訂單上的付款欄位", "牛肉面店模板": "牛肉麵店模板", "红烧牛肉面": "紅燒牛肉麵", "这台手机的": "這台手機的", "已复制": "已複製", "海鲜炒面": "海鮮炒麵", "张制作中": "張製作中", "面茶红茶拿铁": "麵茶紅茶拿鐵", "第一次在这台手机打开时需要输入一次": "第一次在這台手機打開時需要輸入一次", "饭团": "飯糰", "包含还在制作中的": "包含還在製作中的", "复制邀请码": "複製邀請碼", "资料只存在这台主机的浏览器里": "資料只存在這台主機的瀏覽器裡", "干面": "乾麵"};
 
   /* ---------- 预计等候时间 ---------- */
