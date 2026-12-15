@@ -1582,7 +1582,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     shop.name = typeof x.name === "string" ? x.name.trim().slice(0, 30) : "";
     shop.cur = typeof x.cur === "string" && CURRENCIES.some(function (c) { return c[0] === x.cur; }) ? x.cur : "TWD";
     baseCode = shop.cur;
-    var pm = Array.isArray(x.pay) ? cleanList(x.pay).filter(function (m) { return m !== "现金"; }).slice(0, 8) : [];
+    var pm = Array.isArray(x.pay) ? cleanList(x.pay).filter(function (m) { return m !== "现金"; }) : [];
+    /* 修复：之前的版本储存时会把「LINE Pay」拆成「LINE」「Pay」 */
+    pm = pm.reduce(function (a, m) { if (/^pay$/i.test(m) && a.length && /^(LINE|Apple|Google|Samsung|JKO|Taiwan)$/i.test(a[a.length - 1])) a[a.length - 1] += " " + m; else a.push(m); return a; }, []).slice(0, 8);
     shop.pay = pm;
     shop.skin = typeof x.skin === "string" && SKINS.some(function (k) { return k.id === x.skin; }) ? x.skin : "default";
     shop.qopen = !!x.qopen;
@@ -1676,7 +1678,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!db || notice) { say(notice || "没有连上资料库，无法储存。", true); return; }
     var name = $("#shop-name").value.trim().slice(0, 30);
     var cur = $("#shop-cur").value;
-    var pay = splitList($("#shop-pay").value).filter(function (m) { return m !== "现金"; });
+    /* 付款方式只用逗号、顿号、分号分开（「LINE Pay」「Apple Pay」中间的空格要保留） */
+    var pay = cleanList(String($("#shop-pay").value || "").split(/[,，、;；\n]+/).map(function (v) { return v.trim().replace(/\s+/g, " "); }).filter(Boolean)).filter(function (m) { return m !== "现金"; });
     var etaV = Number($("#shop-eta").value);
     if (!(etaV >= 0.5 && etaV <= 30)) { say("平均出餐时间请填 0.5 到 30 分钟。", true); return; }
     var etaOn = isPro() ? $("#shop-etaauto").checked : shop.etaAutoOn !== false;
