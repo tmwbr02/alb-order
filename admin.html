@@ -997,7 +997,16 @@ body.role-admin #v-admin .titles .back { display: none; }
       <button type="submit" class="send">进入</button>
     </div>
     <hr>
-    <button type="button" class="btn-sm" data-act="gate-new">我是新店家，建立我的店</button>
+    <p class="note" id="gate-staffnote" hidden>还没有店家代码？请店长先下载「后台端」App 建立店家，就会拿到店家代码；员工的手机再到这里输入。<br><a href="admin.html">打开后台端 →</a></p>
+    <button type="button" class="btn-sm" id="gate-newbtn" data-act="gate-new">我是新店家，建立我的店</button>
+    <button type="button" class="btn-sm" id="gate-oldbtn" data-act="gate-old">我是原本的小笼包店（旧版资料转移）</button>
+    <div id="gate-old" class="stack" hidden>
+      <p class="note">把旧版（只用店家密码登入的版本）的菜单、设定、语音规则、订单纪录，整个搬到一个正式店家，代码固定是 <b>XLB88888</b>（后面再加 6 码员工加入码）。旧资料不会被删除。管理者密码和原本一样。</p>
+      <label class="fld"><span>旧版的店家密码</span><input class="inp" id="gate-oldpw" type="password" inputmode="numeric" maxlength="12" autocomplete="off"></label>
+      <p class="err" id="gate-oerr" hidden></p>
+      <p class="note" id="gate-oprog" hidden></p>
+      <button type="button" class="send" id="gate-migrate" data-act="gate-migrate">转移成正式店家</button>
+    </div>
     <div id="gate-create" class="stack" hidden>
       <p class="note">建立后会得到一组「店家代码」，请抄下来（员工的手机输入它就能加入）。</p>
       <label class="fld"><span>店名</span><input class="inp" id="gate-sn" type="text" maxlength="30" autocomplete="off"></label>
@@ -1009,7 +1018,7 @@ body.role-admin #v-admin .titles .back { display: none; }
     <div id="gate-done" class="stack" hidden>
       <p><b>建立好了！你的店家代码：</b></p>
       <p class="codebig" id="gate-code"></p>
-      <p class="note">请现在抄下或截图。之后进入「管理者」→「店家设置」也能再看到。</p>
+      <p class="note" id="gate-donenote">请现在抄下或截图。之后进入「后台端」→「店家设置」也能再看到。员工的手机打开「使用者端」，输入这组代码就能加入。</p>
       <button type="button" class="send" data-act="gate-go">开始使用</button>
     </div>
     <p class="note"><a href="#" id="gate-lan">没有网络？改用 WiFi 本地模式</a></p>
@@ -3629,9 +3638,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }).catch(function () { say("没有切换成功，请检查网络再试一次。"); });
   }
   document.addEventListener("click", function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"],[data-act="dev-remove"],[data-act="dev-leave"],[data-act="dev-rejoin"]') : null;
+    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"],[data-act="dev-remove"],[data-act="dev-leave"],[data-act="dev-rejoin"],[data-act="dev-rejoin-moved"]') : null;
     if (!t) return;
     var act = t.getAttribute("data-act");
+    if (act === "dev-rejoin-moved") {
+      e.preventDefault(); e.stopImmediatePropagation();
+      try { localStorage.removeItem("xlb-store"); localStorage.removeItem("xlbShopOK"); localStorage.removeItem("xlb-key"); } catch (err) {}
+      location.hash = "#"; location.reload();
+      return;
+    }
     if (act === "dev-remove" || act === "dev-leave" || act === "dev-rejoin") {
       e.preventDefault(); e.stopImmediatePropagation();
       if (act === "dev-remove") devRemove(t.getAttribute("data-uid"));
@@ -3658,6 +3673,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (APP_ROLE === "staff") {
       var a = $("#home-admin");
       if (a) { a.href = "admin.html"; a.innerHTML = "<strong>后台端</strong><span>另一个 App：菜单、统计、店家设置、语音用语训练、方案</span>"; }
+      /* 使用者端只能用店家代码加入；建立店家、旧版转移都在后台端做。 */
+      ["#gate-newbtn", "#gate-oldbtn", "#gate-create", "#gate-old"].forEach(function (q) { var x = $(q); if (x) x.hidden = true; });
+      var sn0 = $("#gate-staffnote"); if (sn0) sn0.hidden = false;
+      var gh0 = document.querySelector("#gate-form h2"); if (gh0) gh0.textContent = "使用者端 · 输入店家代码";
     } else if (APP_ROLE === "admin") {
       document.title = "摊车订单 · 后台端";
       var br = document.querySelector("#v-admin .brand"); if (br) br.textContent = "后台端";
@@ -3991,7 +4010,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       shopSkinSel = t.getAttribute("data-value"); shopDirty = true; applySkin(shopSkinSel); renderSkinPicker();
     } else if (act === "store-leave") {
       if (confirm("这台设备要退出这家店吗？（资料不会被删除，之后输入店家代码可再回来。）")) { try { localStorage.removeItem("xlb-store"); localStorage.removeItem("xlbShopOK"); localStorage.removeItem("xlb-key"); } catch (e) {} location.hash = "#"; location.reload(); }
+    } else if (act === "gate-old") {
+      var go = $("#gate-old"); go.hidden = !go.hidden; $("#gate-create").hidden = true;
+      if (!gateFdb) gateFdb = gateFirebase();
+    } else if (act === "gate-migrate") {
+      gateMigrate();
     } else if (act === "gate-new") {
+      var go2 = $("#gate-old"); if (go2) go2.hidden = true;
       $("#gate-create").hidden = false; $("#gate-join").hidden = true; t.hidden = true;
     } else if (act === "gate-make") {
       gateMake();
@@ -4208,6 +4233,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       finishInit();
       var sc = $("#store-code"); if (sc) sc.textContent = fullCode();
       if (db) devStart(fdb0);
+      if (db && !storeId) legacyMovedCheck(fdb0);
     });
   }
   function loadFirebaseThen(cb) {
@@ -4334,6 +4360,85 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     } catch (e) {
       gateSay("#gate-cerr", "建立失败（" + (e && e.code || e && e.message || "网络问题") + "）。如果一直失败，请确认资料库规则已允许 stores 路径。");
     }
+  }
+  /* ---------- 旧版小笼包店 → 正式店家（固定的特殊代码） ----------
+     旧版资料放在资料库最上层（config、orders、soldout、meta）。用旧版店家密码确认后，
+     整份复制到 stores/XLB88888/，并在旧位置留下 config/moved 记号：
+     旧的客人 QR 码自动转到新店；旧版员工设备会看到「已升级」请改输入新代码。
+     之后其他新建立的店（包括别家小笼包店）都是随机代码，不会和这个重复。 */
+  var LEGACY_CODE = "XLB88888";
+  async function gateMigrate() {
+    var pw = $("#gate-oldpw").value.trim(), btn = $("#gate-migrate");
+    var prog = function (t) { gateSay("#gate-oprog", t); };
+    gateSay("#gate-oerr", "");
+    if (pw !== SHOP_PASSWORD) { gateSay("#gate-oerr", "旧版店家密码不对。"); return; }
+    if (!gateFdb) gateFdb = gateFirebase();
+    if (!gateFdb) { gateSay("#gate-oerr", "没有连上网络，无法转移。请检查网络后再试。"); return; }
+    btn.disabled = true;
+    try {
+      await signIn();
+      if (!authUid) throw { message: "无法登入资料库" };
+      var code = LEGACY_CODE, pre = "stores/" + code + "/";
+      var ex = await gateFdb.doc(pre + "config/shop").get();
+      if (ex.exists && ex.data() && ex.data().setup) {
+        gateSay("#gate-oerr", "原本的小笼包店已经转移过了，代码是 " + code + "-（后 6 码）。请在已转移的手机打开后台端 →「店家设置」查看完整代码，再从上面输入。");
+        btn.disabled = false; return;
+      }
+      prog("正在建立店家 " + code + "…");
+      var nk = genKey();
+      await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now() });
+      await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
+      saveKey(nk);
+      var n = 0, hasShop = false, hasAdmin = false;
+      var cols = ["config", "soldout", "meta", "orders"];
+      for (var ci = 0; ci < cols.length; ci++) {
+        var cn = cols[ci];
+        var snap = await gateFdb.collection(cn).get();
+        var docs = snap.docs.filter(function (d) { return !(cn === "config" && d.id === "moved"); });
+        for (var i = 0; i < docs.length; i += 400) {
+          var b = gateFdb.batch();
+          docs.slice(i, i + 400).forEach(function (d) {
+            var v = d.data() || {};
+            if (cn === "config" && d.id === "shop") { hasShop = true; v = Object.assign({}, v, { setup: true, plan: v.plan === "free" ? "free" : "pro", updatedAt: Date.now() }); }
+            if (cn === "config" && d.id === "admin") hasAdmin = true;
+            b.set(gateFdb.doc(pre + cn + "/" + d.id), v); n++;
+          });
+          await b.commit();
+          prog("正在搬资料…已完成 " + n + " 笔");
+        }
+      }
+      if (!hasAdmin) await gateFdb.doc(pre + "config/admin").set({ pw: ADMIN_PASSWORD, updatedAt: Date.now() });
+      if (!hasShop) await gateFdb.doc(pre + "config/shop").set({ name: "小笼包", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "pro", setup: true, updatedAt: Date.now() });
+      await gateFdb.doc("config/moved").set({ code: code, at: Date.now() });
+      try { localStorage.setItem("xlb-store", code); localStorage.removeItem("xlbShopOK"); } catch (e) {}
+      prog("");
+      $("#gate-old").hidden = true; $("#gate-create").hidden = true; $("#gate-done").hidden = false;
+      $("#gate-code").textContent = code + "-" + nk;
+      $("#gate-donenote").textContent = "原本的菜单、设定、订单纪录都搬过来了（共 " + n + " 笔），管理者密码和原本一样。请现在抄下或截图这组代码；员工的手机打开「使用者端」输入它就能加入。";
+    } catch (e) {
+      prog("");
+      gateSay("#gate-oerr", "转移没有完成（" + (e && (e.code || e.message) || "网络问题") + "）。请检查网络后再按一次，已搬过的资料会被覆盖，不会重复。");
+      btn.disabled = false;
+    }
+  }
+  /* 旧版单店设备：资料已经转移的话，客人画面自动转到新店；员工设备请改输入新代码。 */
+  function legacyMovedCheck(fdb) {
+    if (MODE_CLAUDE || storeId || !fdb) return;
+    fdb.doc("config/moved").get().then(function (sn) {
+      var m = sn.exists && sn.data() && sn.data().code;
+      if (!m || !/^[A-Z2-9]{6,12}$/.test(m)) return;
+      var h = location.hash || "";
+      if (/^#(?:cust|queue|board)/.test(h)) {
+        location.replace(h.replace(/\/s-[^/]*$/, "") + "/s-" + m);
+        location.reload();
+        return;
+      }
+      var el = $("#devblock"); if (!el) return;
+      $("#db-title").textContent = "这家店已经升级成正式店家";
+      $("#db-body").innerHTML = "<p>原本的小笼包店资料已经搬到新的店家代码 <b>" + esc(m) + "</b>。</p><p>请向店长拿<b>完整的店家代码</b>（「" + esc(m) + "-」后面还有 6 码，在后台端 →「店家设置」可以看到），按下面的按钮重新输入。</p>";
+      $("#db-tools").innerHTML = '<button type="button" class="send" data-act="dev-rejoin-moved">输入新的店家代码</button>';
+      el.hidden = false;
+    }).catch(function () {});
   }
   function checkGate() {
     $("#gate-form").addEventListener("submit", async function (e) {
@@ -5480,8 +5585,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["台湾啤酒", "Taiwan Beer", "台湾ビール", "대만 맥주", "بيرة تايوان", "בירה טייוואנית", "Bir Taiwan", "Bia Đài Loan", "เบียร์ไต้หวัน", "Taiwan Beer"],
     ["汽水", "Soda", "ソーダ", "탄산음료", "صودا", "סודה", "Soda", "Nước ngọt có ga", "น้ำอัดลม", "Soda"]
   ];
-var TW_CHARS = "帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
-  var TW_TO = "帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
+var TW_CHARS = "笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
+  var TW_TO = "筆紀帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
   var TW_PHRASES = {"干锅": "乾鍋", "每台手机都要能上网": "每台手機都要能上網", "分钟": "分鐘", "制作": "製作", "這台是主機": "這台是主機", "新增一台设备": "新增一台設備", "传统饭团": "傳統飯糰", "每台手機都要能上網": "每台手機都要能上網", "每台手机都能上网时使用": "每台手機都能上網時使用", "打印": "列印", "而且兩台手機連在同一個": "而且兩台手機連在同一個", "请确认两台设备在同一个": "請確認兩台設備在同一個", "面条": "麵條", "这台是主机": "這台是主機", "每台手機都能上網時使用": "每台手機都能上網時使用", "台湾": "台灣", "屋台": "屋台", "这台手机好像没有连上": "這台手機好像沒有連上", "尽量在": "儘量在", "汤面": "湯麵", "看到重复出现的备注": "看到重複出現的備註", "面筋": "麵筋", "这台手机要做什么": "這台手機要做什麼", "面包": "麵包", "这台设备要退出这家店吗": "這台設備要退出這家店嗎", "吐司炒面小吃店模板": "吐司炒麵小吃店模板", "刀削面": "刀削麵", "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "备注": "備註", "新增一台员工手机时": "新增一台員工手機時", "一台主机存资料": "一台主機存資料", "担仔面": "擔仔麵", "会用备份取代这台主机目前所有资料": "會用備份取代這台主機目前所有資料", "制作中": "製作中", "请长按文字手动复制": "請長按文字手動複製", "炒面": "炒麵", "这台加入主机": "這台加入主機", "牛肉面": "牛肉麵", "素饭团": "素飯糰", "饭团店模板": "飯糰店模板", "肉松蛋": "肉鬆蛋", "拌面": "拌麵", "与专业丝两个为丽么乌乐习于从价会传体余储关养内写冲决况凉减击刚删别动势区单卖占卤参双变台叶号后吗启咸响团围图圆块备复够头夹妈实宫宽对层屉岚带帮干并库应开弃张弹当录态总惯扬择换摊数断无时显机权条来柠标栏样检残汉汤没浅浆浓温湾炖点炼烧烫热状独猪现电画盐盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶范萝营萨葱虾补装见计订认让议记设词试话该语请诺读调负贡责败账货购贴资趋车转轻载辑输过还这进连选酱里钟钮钱铁销锁锅闭间阅阳际隐页项顿预颗额风饭饮饺饼马鱼鱿鲔鲜鸡麦麺黄龙": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "或把代码复制给主机": "或把代碼複製給主機", "其中一台当": "其中一台當", "台設備": "台設備", "请稍后几分钟再试": "請稍後幾分鐘再試", "或把下面的代码复制给对方": "或把下面的代碼複製給對方", "牛肉炒面": "牛肉炒麵", "資料只存在這台主機的瀏覽器裡": "資料只存在這台主機的瀏覽器裡", "一台主機存資料": "一台主機存資料", "台湾啤酒": "台灣啤酒", "肉松": "肉鬆", "整间店只要一台": "整間店只要一台", "但每台設備都要掃碼配對": "但每台設備都要掃碼配對", "请让这台手机一直开着": "請讓這台手機一直開著", "這台手機的角色": "這台手機的角色", "码或复制贴上": "碼或複製貼上", "面粉": "麵粉", "這台當主機": "這台當主機", "清炖牛肉面": "清燉牛肉麵", "这台手机的角色": "這台手機的角色", "这台设备的角色": "這台設備的角色", "第一次在這台手機打開時需要輸入一次": "第一次在這台手機打開時需要輸入一次", "其中一台當": "其中一台當", "這台手機好像沒有連上": "這台手機好像沒有連上", "台": "台", "麻酱面": "麻醬麵", "整間店只要一台": "整間店只要一台", "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "这台设备透过浏览器连到店里的主机": "這台設備透過瀏覽器連到店裡的主機", "分钟订单数直条图": "分鐘訂單數直條圖", "一并把目前菜单的价格依汇率换算": "一併把目前菜單的價格依匯率換算", "每台手机自己记住": "每台手機自己記住", "凉面": "涼麵", "榨菜肉丝面": "榨菜肉絲麵", "但每台设备都要扫码配对": "但每台設備都要掃碼配對", "这台设备退出这家店": "這台設備退出這家店", "會用備份取代這台主機目前所有資料": "會用備份取代這台主機目前所有資料", "台灣": "台灣", "这台当主机": "這台當主機", "這台手機要做什麼": "這台手機要做什麼", "這台設備透過瀏覽器連到店裡的主機": "這台設備透過瀏覽器連到店裡的主機", "請確認兩台設備在同一個": "請確認兩台設備在同一個", "這台手機的": "這台手機的", "复制": "複製", "肉松蛋饭团": "肉鬆蛋飯糰", "与专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻层屉届岚币带帮干并库应开弃张弹归当录态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检欢残汇汉汤没浅浆浏浓温湾炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见览计订认让议讯记许设识词试话该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭间阅阳际隐页项须顿预颗额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "请改用复制贴上": "請改用複製貼上", "新增一台設備": "新增一台設備", "阳春面": "陽春麵", "意大利面": "義大利麵", "萝卜糕": "蘿蔔糕", "請讓這台手機一直開著": "請讓這台手機一直開著", "烧肉蛋饭团": "燒肉蛋飯糰", "而且两台手机连在同一个": "而且兩台手機連在同一個", "复制回应码": "複製回應碼", "更改后这台设备会重新载入": "更改後這台設備會重新載入", "分钟后": "分鐘後", "各组合并计算": "各組合併計算", "台灣啤酒": "台灣啤酒", "乌龙面": "烏龍麵", "特制备注": "特製備註", "這台加入主機": "這台加入主機", "台设备": "台設備", "每台手機自己記住": "每台手機自己記住", "這台設備的角色": "這台設備的角色", "更改後這台設備會重新載入": "更改後這台設備會重新載入", "豆干": "豆乾", "订单上的付款字段": "訂單上的付款欄位", "牛肉面店模板": "牛肉麵店模板", "红烧牛肉面": "紅燒牛肉麵", "这台手机的": "這台手機的", "已复制": "已複製", "海鲜炒面": "海鮮炒麵", "张制作中": "張製作中", "面茶红茶拿铁": "麵茶紅茶拿鐵", "第一次在这台手机打开时需要输入一次": "第一次在這台手機打開時需要輸入一次", "饭团": "飯糰", "包含还在制作中的": "包含還在製作中的", "复制邀请码": "複製邀請碼", "资料只存在这台主机的浏览器里": "資料只存在這台主機的瀏覽器裡", "干面": "乾麵"};
 
   /* ---------- 预计等候时间 ---------- */
