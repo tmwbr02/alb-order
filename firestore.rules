@@ -71,10 +71,15 @@ service cloud.firestore {
       }
     }
 
-    // 旧的单店资料（没有店家代码的最早版本）：只要求已登录
-    match /config/{d}  { allow read, write: if signedIn(); }
-    match /orders/{d}  { allow read, write: if signedIn(); }
-    match /soldout/{d} { allow read, write: if signedIn(); }
-    match /meta/{d}    { allow read, write: if signedIn(); }
+    // 旧的单店资料（没有店家代码的最早版本）：只要求已登录。
+    // 转移到正式店家（后台端写入 config/moved）之后，旧资料一律只能读、不能改：
+    // 避免有人改掉 config/moved，把旧 QR 码的客人导到别的店。
+    function legacyOpen() {
+      return signedIn() && !exists(/databases/$(database)/documents/config/moved);
+    }
+    match /config/{d}  { allow read: if signedIn(); allow write: if legacyOpen(); }
+    match /orders/{d}  { allow read: if signedIn(); allow write: if legacyOpen(); }
+    match /soldout/{d} { allow read: if signedIn(); allow write: if legacyOpen(); }
+    match /meta/{d}    { allow read: if signedIn(); allow write: if legacyOpen(); }
   }
 }

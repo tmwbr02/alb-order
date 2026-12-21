@@ -630,7 +630,7 @@ body.role-admin #v-admin .titles .back { display: none; }
   </div>
   <p class="help"><span class="planbadge" id="plan-badge" hidden></span></p>
   <p class="help" id="net-status" hidden></p>
-  <p class="help">每天午夜十二点，今天的订单会自动清空，号码从 001 重新开始。</p>
+  <p class="help">每天凌晨 4 点，今天的订单会自动清空，号码从 001 重新开始。</p>
 </div>
 
 <!-- 客人扫码页（给客人扫的 QR 码） -->
@@ -1851,7 +1851,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function cartTotal() { return r2(cart.reduce(function (a, l) { return a + l.qty * lineUnit(l); }, 0)); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function keyOf(d) { return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()); }
-  function dayKey() { return keyOf(new Date()); }
+  /* 营业日：凌晨 4 点才换日。夜市、宵夜摊过了午夜还在做生意，单号、统计、还没做完的单不会在 12 点被切断。 */
+  var DAY_CUT_H = 4;
+  function bizNow() { return new Date(Date.now() - DAY_CUT_H * 3600000); }
+  function dayKey() { return keyOf(bizNow()); }
   function clock(t) { var d = new Date(t); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
   function waitMin(t) { return Math.floor((Date.now() - t) / MIN); }
   function waitText(t) {
@@ -1868,6 +1871,34 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (m >= 60) return c + "（还有 " + Math.floor(m / 60) + " 小时 " + (m % 60) + " 分）";
     return c + "（还有 " + m + " 分）";
   }
+  /* 资料库里的订单品项先整理成固定格式：客人那边送来的单就算缺栏位、型别不对，也不会让出餐画面整个坏掉。 */
+  function normLines(a) {
+    return (Array.isArray(a) ? a : []).filter(function (l) { return l && typeof l === "object"; }).map(function (l) {
+      var o = {
+        name: String(l.name == null ? "" : l.name).slice(0, 60),
+        unit: String(l.unit == null ? "" : l.unit).slice(0, 10),
+        qty: Math.max(0, Math.min(9999, Number(l.qty) || 0)),
+        opts: Array.isArray(l.opts) ? l.opts.slice(0, 40).map(function (v) { return String(v).slice(0, 80); }) : [],
+        price: Number(l.price) || 0
+      };
+      if (typeof l.base === "number") o.base = l.base;
+      return o;
+    });
+  }
+  /* 客人自己送的单：依目前菜单重算金额。若比单上的金额高，或有菜单上没有的品项，出餐卡片会提醒店员核对。 */
+  function menuCheck(o) {
+    var byName = {}, sum = 0, unknown = false;
+    Object.keys(byId).forEach(function (k) { byName[byId[k].name] = byId[k]; });
+    o.lines.forEach(function (l) {
+      var it = byName[l.name];
+      if (!it) { unknown = true; return; }
+      var add = 0;
+      (it.groups || []).forEach(function (g) { (g.options || []).forEach(function (op) { if (op.add && l.opts.indexOf(op.v) >= 0) add += op.add; }); });
+      sum += (it.price + add) * l.qty;
+    });
+    sum = r2(sum);
+    return { sum: sum, bad: unknown || sum > orderValue(o) + 0.5 };
+  }
   function dineLabel(o) {
     var t = o.dine === "电话预约" && o.pickupAt ? "电话预约 " + clock(o.pickupAt) + " 取餐" : o.dine === "外送" ? dlvText(o) : o.dine;
     if (o.dine === "电话预约" && o.phoneTail) t += "（末码 " + o.phoneTail + "）";
@@ -1881,8 +1912,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var d = new Date();
       d.setHours(Number(m[1]), Number(m[2]), 0, 0);
       if (pickupKeep && pickupCustom === clock(pickupKeep)) return { at: pickupKeep };
-      if (d.getTime() < Date.now() - 60000) return { err: "这个取餐时间已经过了，请重新选择。" };
-      return { at: d.getTime() };
+      var at = d.getTime();
+      /* 23:50 接到「00:30 来拿」的电话：选的时间已经过了、但加一天在 12 小时内，就是明天凌晨。 */
+      if (at < Date.now() - 60000 && at + 86400000 - Date.now() <= 12 * 3600000) at += 86400000;
+      if (at < Date.now() - 60000) return { err: "这个取餐时间已经过了，请重新选择。" };
+      return { at: at };
     }
     return { at: Date.now() + Number(pickupMode) * MIN };
   }
@@ -2437,7 +2471,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var ref = db.doc("orders/" + editingId);
         var cur = await ref.get();
         if (!cur.exists || cur.data().status !== "pending") throw new Error("locked");
-        await ref.update({ lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, dlvPlat: dl.dlvPlat, dlvNo: dl.dlvNo, editedAt: Date.now() });
+        await ref.update(Object.assign({ lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, editedAt: Date.now() }, cu ? {} : { dlvPlat: dl.dlvPlat, dlvNo: dl.dlvNo }));
         lastOrder = { no: editingNo, lines: lines, total: orderTotal, cutlery: cutlery, bag: bag, dine: dine, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, edited: true };
         editingId = null; editingNo = 0;
       } else {
@@ -2595,7 +2629,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return {
           id: d.id, no: x.no, createdAt: x.createdAt, status: x.status, total: x.total, payStatus: x.payStatus || "", payMethod: x.payMethod || "", doneAt: x.doneAt || 0, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", dlvPlat: x.dlvPlat || "", dlvNo: x.dlvNo || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, autoClosed: !!x.autoClosed,
           cutlery: x.cutlery, bag: x.bag, editedAt: x.editedAt,
-          lines: (x.lines || []).map(function (l) { return { name: l.name, unit: l.unit, qty: l.qty, opts: l.opts || [], price: l.price, base: l.base }; })
+          lines: normLines(x.lines)
         };
       });
       updateOrdersCount(); renderCollect(); notifyCollect();
@@ -2617,6 +2651,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (o.table) tags.push('<span class="pill dine">' + esc(tableLabel(o.table)) + "</span>");
     if (o.src === "customer") tags.push('<span class="pill phone">客人扫码点餐</span>');
     if (o.src === "queue") tags.push('<span class="pill phone">客人排队点餐</span>');
+    if (o.src === "customer" || o.src === "queue") {
+      var mc = menuCheck(o);
+      if (mc.bad) tags.push('<span class="pill hot">⚠ 金额和菜单不符，请核对（菜单价 ' + esc(money(mc.sum)) + "）</span>");
+    }
     if (o.dine && o.dine !== "外带") tags.push('<span class="pill' + (o.dine === "内用" ? " dine" : o.dine === "电话预约" || o.dine === "外送" ? " phone" : "") + '">' + esc(o.dine === "外送" ? dlvText(o) : o.dine) + "</span>");
     /* 出餐卡片只标示「例外」：要餐具、要塑胶袋是预设，不再占位置 */
     if (o.cutlery && o.cutlery !== "要餐具") tags.push('<span class="pill ice">' + esc(o.cutlery) + "</span>");
@@ -2706,7 +2744,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $("#sound-order").textContent = "出餐提醒音：" + (soundOn ? "开" : "关");
     if (soundOn) beep();
   }
-  /* 午夜自动重置：把昨天还没做完的单自动标记为已出餐（保留在统计里）。 */
+  /* 换日（凌晨 4 点）自动重置：把前一个营业日还没做完的单自动标记为已出餐（保留在统计里）。 */
   async function closeStale() {
     if (!db || canWrite === false) return;
     var today = dayKey();
@@ -2755,7 +2793,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       orders = snap.docs.map(function (d) {
         var x = d.data();
         if (x.editedAt && seenEdit[d.id] !== x.editedAt) { if (!wasFirst) edited = true; seenEdit[d.id] = x.editedAt; }
-        return { id: d.id, no: x.no, createdAt: x.createdAt, total: x.total, cutlery: x.cutlery, bag: x.bag, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", dlvPlat: x.dlvPlat || "", dlvNo: x.dlvNo || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, editedAt: x.editedAt, day: x.day, lines: x.lines || [] };
+        return { id: d.id, no: x.no, createdAt: x.createdAt, total: x.total, cutlery: x.cutlery, bag: x.bag, dine: x.dine, pickupAt: x.pickupAt, phoneTail: x.phoneTail || "", dlvPlat: x.dlvPlat || "", dlvNo: x.dlvNo || "", table: x.table || 0, src: x.src || "", shown: x.shown || 0, rush: !!x.rush, editedAt: x.editedAt, day: x.day, lines: normLines(x.lines) };
       });
       if (!snap.metadata.fromCache) {
         clearTimeout(loadTimer);
@@ -2932,7 +2970,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* ---------- 管理者：登录与分页 ---------- */
   function lastDays(n) {
     var out = [];
-    for (var i = 0; i < n; i++) { var d = new Date(); d.setDate(d.getDate() - i); out.push(keyOf(d)); }
+    for (var i = 0; i < n; i++) { var d = bizNow(); d.setDate(d.getDate() - i); out.push(keyOf(d)); }
     return out;
   }
   function keyLabel(k) {
@@ -3030,7 +3068,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             id: d.id, no: x.no, day: k, payStatus: x.payStatus || "", payMethod: x.payMethod || "", doneAt: Number(x.doneAt) || 0, pickupAt: Number(x.pickupAt) || 0, autoClosed: !!x.autoClosed,
             createdAt: Number(x.createdAt) || 0, status: x.status, total: x.total,
             cutlery: x.cutlery || "", bag: x.bag || "", dine: x.dine || "",
-            lines: (x.lines || []).map(function (l) { return { name: String(l.name), unit: String(l.unit), qty: Number(l.qty) || 0, price: l.price, opts: Array.isArray(l.opts) ? l.opts.map(String) : [] }; })
+            lines: normLines(x.lines)
           };
         });
         if (token !== adminToken) return;
@@ -3718,6 +3756,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var mine = { kind: devKind(), os: devOs(), lastSeen: Date.now() };
     if (APP_ROLE !== "admin") mine.useStaff = true;
     col.doc(authUid).set(mine, { merge: true }).catch(function () {});
+    setInterval(function () { if (devUnsub && devShown !== "kicked") col.doc(authUid).set({ lastSeen: Date.now() }, { merge: true }).catch(function () {}); }, 30 * 60000);
     devUnsub = col.onSnapshot(function (s) {
       devAll = s.docs.map(function (d) { var x = d.data() || {}; x.uid = d.id; return x; });
       var me = devAll.some(function (x) { return x.uid === authUid; });
@@ -4314,7 +4353,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var s = await ref.get();
       if (s.exists && s.data() && s.data().key) { saveKey(String(s.data().key)); return; }
       var k = genKey();
-      await softWait(fdb.doc("stores/" + code + "/staff/" + authUid).set({ key: k, at: Date.now() }), 6000);
+      await softWait(fdb.doc("stores/" + code + "/staff/" + authUid).set({ key: k }, { merge: true }), 6000);
       await softWait(ref.set({ key: k, at: Date.now() }), 6000);
       saveKey(k);
     } catch (e) {}
@@ -5300,7 +5339,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   route();
   setInterval(function () {
     updateWaits(); renderBoard(); updateAcceptUi(); if (isCust()) renderCustHead();
-    /* 午夜自动重置：日期一换就重新载入页面，今天的订单和号码会从零开始。 */
+    /* 换日（凌晨 4 点）自动重置：营业日一换就重新载入页面，今天的订单和号码会从零开始。 */
     if (dayKey() !== curDay) location.reload();
   }, 30000);
   /* 语言字典：[简体中文, English, 日本語, 한국어, العربية, עברית, Indonesia, Tiếng Việt, ไทย, Filipino] */
@@ -5326,7 +5365,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["菜单与价格", "Menu & prices", "メニューと価格", "메뉴 및 가격", "القائمة والأسعار", "תפריט ומחירים", "Menu & harga", "Thực đơn & giá", "เมนูและราคา", "Menu at presyo"],
     ["密码", "Password", "パスワード", "비밀번호", "كلمة المرور", "סיסמה", "Kata sandi", "Mật khẩu", "รหัสผ่าน", "Password"],
     ["需要密码", "password required", "パスワード必要", "비밀번호 필요", "تتطلب كلمة مرور", "דורש סיסמה", "perlu kata sandi", "cần mật khẩu", "ต้องใช้รหัสผ่าน", "kailangan ng password"],
-    ["每天午夜十二点", "Every day at midnight", "毎日午前0時に", "매일 자정에", "كل يوم عند منتصف الليل", "בכל יום בחצות", "Setiap tengah malam", "Mỗi ngày lúc nửa đêm", "ทุกวันเที่ยงคืน", "Tuwing hatinggabi"],
+    ["每天凌晨 4 点", "Every day at 4 a.m.", "毎日午前4時に", "매일 새벽 4시에", "كل يوم في الساعة 4 فجرًا", "בכל יום בשעה 4 לפנות בוקר", "Setiap hari pukul 04.00", "Mỗi ngày lúc 4 giờ sáng", "ทุกวันเวลา 04:00 น.", "Araw-araw nang alas-4 ng madaling-araw"],
     ["今天的订单会自动清空", "today's orders are cleared automatically", "今日の注文は自動で消去されます", "오늘 주문은 자동으로 비워집니다", "تُمسح طلبات اليوم تلقائيًا", "הזמנות היום יימחקו אוטומטית", "pesanan hari ini dihapus otomatis", "đơn hôm nay tự động xóa", "ออเดอร์ของวันนี้จะถูกล้างอัตโนมัติ", "awtomatikong buburahin ang mga order ngayong araw"],
     ["号码从", "numbering restarts from", "番号は", "번호는", "يبدأ الترقيم من", "המספור מתחיל מ", "nomor mulai dari", "số thứ tự bắt đầu lại từ", "หมายเลขเริ่มใหม่ที่", "magsisimula ulit ang numero sa"],
     ["重新开始", "again", "から再開", "부터 다시 시작", "من جديد", "מחדש", "lagi", "lại", "ใหม่", "ulit"],
