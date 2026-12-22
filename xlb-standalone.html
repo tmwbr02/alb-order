@@ -608,6 +608,19 @@ body.plan-free .skinchip[data-pro] { opacity: .55; }
 .devlist { list-style: none; margin: 0; padding: 0; }
 .devrow { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 17px; }
 .devrow .planbadge { font-size: 14px; padding: 2px 8px; }
+.devbtns { display: flex; flex-direction: column; gap: 6px; }
+.wizsteps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.wizsteps:empty { display: none; }
+.wizdot { font-size: 14px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.wizdot.wz-on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.wizdot.wz-ok { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.wizlist { margin: 0; padding-left: 22px; font-size: 17px; line-height: 1.7; }
+.tplgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 46vh; overflow: auto; padding: 2px; }
+.tplbtn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card, #fff); font: inherit; cursor: pointer; }
+.tplbtn b { font-size: 17px; }
+.tplbtn span { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.tplbtn:hover, .tplbtn:focus-visible { border-color: var(--accent); }
+.wizpay .chip[aria-checked="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 body.role-admin #v-admin .titles .back { display: none; }
 @media (min-width: 700px) { #v-kitchen .orders { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }
 </style>
@@ -793,6 +806,18 @@ body.role-admin #v-admin .titles .back { display: none; }
     <div class="tools" id="db-tools"></div>
   </div>
 </div>
+<!-- 开店精灵 -->
+<div class="sheet" id="wiz" hidden>
+  <div class="scrim"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="wiz-title">
+    <div class="panel-head">
+      <h2 id="wiz-title">开店精灵</h2>
+      <button type="button" class="close" data-act="wiz-later">之后再说</button>
+    </div>
+    <div class="wizsteps" id="wiz-steps"></div>
+    <div class="stack" id="wiz-body"></div>
+  </div>
+</div>
 <!-- 进阶版功能提示 -->
 <div class="sheet" id="prosheet" hidden>
   <div class="scrim" data-act="pro-close"></div>
@@ -816,6 +841,7 @@ body.role-admin #v-admin .titles .back { display: none; }
   <p class="banner" id="admin-deny" hidden></p>
   <form class="card login" id="admin-login" hidden autocomplete="off">
     <h3>管理者登录</h3>
+    <p class="note" id="owner-hint" hidden></p>
     <label class="fld"><span>密码</span><input class="inp" id="admin-pw" type="password" inputmode="numeric" autocomplete="off"></label>
     <p class="err" id="admin-pw-err" hidden>密码不对，请再试一次。</p>
     <button type="submit" class="send" id="admin-pw-go">登录</button>
@@ -913,6 +939,7 @@ body.role-admin #v-admin .titles .back { display: none; }
         <p class="note">新增一台员工手机时，在登入画面输入这个代码就会进到你的店（资料和别家完全分开）。请不要告诉不相关的人。</p>
         <p class="codebig" id="store-code"></p>
         <p class="note">「-」后面的 6 码只有员工知道；客人扫的 QR 码里没有它，所以客人进不了点餐、出餐和管理画面。</p>
+        <button type="button" class="btn-sm" data-act="wiz-open">打开开店精灵（选菜单、收款方式、员工加入）</button>
         <button type="button" class="btn-sm" data-act="store-leave">这台设备退出这家店</button>
       </div>
     </div>
@@ -959,7 +986,7 @@ body.role-admin #v-admin .titles .back { display: none; }
         <label class="fld"><span>再输入一次新密码</span><input class="inp" id="pw-new2" type="text" inputmode="numeric" autocomplete="off"></label>
         <p class="err" id="pw-msg" hidden></p>
         <button type="button" class="send" id="pw-save" data-act="pw-save">储存新密码</button>
-        <p class="note">改好以后，下次登录管理者要用新密码。密码会存在资料库里，能读取资料库的人都看得到。</p>
+        <p class="note" id="pw-note">改好以后，下次登录管理者要用新密码。密码会存在资料库里，能读取资料库的人都看得到。</p>
       </div>
       <div class="card">
         <h3>「重置所有资料」专用密码</h3>
@@ -1528,7 +1555,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     loadRates();
   }
   /* ---------- 店家设置：店名、币别、付款方式 ---------- */
-  var shop = { name: "", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "pro" };
+  var shop = { name: "", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "pro", wiz: "" };
   var storeId = "";
   var ETA_DEF = 2;
   var urlRaw = (/\/s-([A-Z2-9]{6,12}|-)$/.exec(location.hash) || [])[1] || "";
@@ -1570,13 +1597,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return "店家目前还没开始接受扫码点单。开放后再扫一次这个 QR 码就能点餐。";
   }
   function shopDocData(extra) {
-    var o = { name: shop.name, cur: shop.cur, pay: shop.pay, qlim: shop.qlim, qcap: shop.qcap, skin: shop.skin, qopen: !!shop.qopen, qfrom: shop.qfrom || "", qto: shop.qto || "", eta: shop.eta || 0, etaAuto: shop.etaAuto || 0, etaPrior: shop.etaPrior || 0, etaAutoDay: shop.etaAutoDay || "", etaAutoOn: shop.etaAutoOn !== false, dlv: shop.dlv || {}, plan: shop.plan === "free" ? "free" : "pro", setup: true, updatedAt: Date.now() };
+    var o = { name: shop.name, cur: shop.cur, pay: shop.pay, qlim: shop.qlim, qcap: shop.qcap, skin: shop.skin, qopen: !!shop.qopen, qfrom: shop.qfrom || "", qto: shop.qto || "", eta: shop.eta || 0, etaAuto: shop.etaAuto || 0, etaPrior: shop.etaPrior || 0, etaAutoDay: shop.etaAutoDay || "", etaAutoOn: shop.etaAutoOn !== false, dlv: shop.dlv || {}, wiz: shop.wiz || "", plan: shop.plan === "free" ? "free" : "pro", setup: true, updatedAt: Date.now() };
     Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
     return o;
   }
   function saveShopPatch(extra) {
     if (!db) return Promise.reject(new Error("nodb"));
     return db.doc("config/shop").set(shopDocData(extra));
+  }
+  /* 员工装置也会做的店家设定变更（开放扫码点单、出餐时间校正）：只更新这几个栏位，
+     资料库规则只允许员工改这些。店家资料还不存在时（旧版、本地模式）才整份写入。 */
+  function saveShopFields(f) {
+    if (!db) return Promise.reject(new Error("nodb"));
+    var u = Object.assign({}, f, { updatedAt: Date.now() });
+    return db.doc("config/shop").update(u).catch(function (e) {
+      if (e && (e.code === "not-found" || /not.?found/i.test(String(e.message || e)))) return db.doc("config/shop").set(shopDocData(f));
+      throw e;
+    });
   }
   function updateAcceptUi() {
     var open = acceptOpen();
@@ -1600,6 +1637,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     shop.qfrom = /^\d{2}:\d{2}$/.test(x.qfrom || "") ? x.qfrom : "";
     shop.qto = /^\d{2}:\d{2}$/.test(x.qto || "") ? x.qto : "";
     var oldPlan = shop.plan;
+    shop.wiz = x.wiz === "todo" || x.wiz === "done" ? x.wiz : "";
     /* 没有记录方案的旧店家当作进阶版（不让原本在用的功能突然消失）；新建立的店预设免费版。 */
     shop.plan = x.plan === "free" ? "free" : "pro";
     if (!(typeof shopDirty !== "undefined" && shopDirty)) applySkin(isPro() ? shop.skin : "default");
@@ -1784,7 +1822,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var loadTimer = null;
   var cleaned = false;
 
-  var adminUnlocked = false;
+  var adminUnlocked = false, ownerChecking = false;
   var adminTab = "stats";
   var adminRange = "today";
   var adminFrom = "";
@@ -2597,18 +2635,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     startSold();
     ensureFeeds();
   }
+  var adminFeedUn = [];
+  function restartAdminFeed() {
+    if (!db || !adminFeedOn) return;
+    adminFeedUn.forEach(function (u) { try { u(); } catch (e) {} });
+    adminFeedUn = [];
+    startAdminFeed();
+  }
   function startAdminFeed() {
-    db.doc("config/resetpw").onSnapshot(function (snap) {
+    adminFeedUn = [];
+    adminFeedUn.push(db.doc("config/resetpw").onSnapshot(function (snap) {
       var x = snap.exists ? snap.data() : null;
       resetPw = x && typeof x.pw === "string" && /^\d{4,12}$/.test(x.pw) ? x.pw : "";
       renderPass();
       if (adminUnlocked && adminTab === "reset" && !rallBusy) renderReset();
-    }, function () {});
-    db.doc("config/admin").onSnapshot(function (snap) {
+    }, function () {}));
+    adminFeedUn.push(db.doc("config/admin").onSnapshot(function (snap) {
       var x = snap.exists ? snap.data() : null;
       adminPw = x && typeof x.pw === "string" && /^\d{4,12}$/.test(x.pw) ? x.pw : ADMIN_PASSWORD;
       renderPass();
-    }, function () {});
+    }, function () {}));
   }
   function startSold() {
     db.collection("soldout").onSnapshot(function (snap) {
@@ -3003,6 +3049,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     deny.hidden = true;
     login.hidden = adminUnlocked;
     body.hidden = !adminUnlocked;
+    if (!adminUnlocked && ownerMode() && !ownerKnown && !ownerChecking) { ownerChecking = true; ownerCheck().then(function () { ownerChecking = false; }); }
     if (adminUnlocked) showAdminTab();
   }
   function showAdminTab() {
@@ -3448,9 +3495,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function renderPass() {
     var el = $("#pw-show");
     if (!el) return;
-    el.textContent = pwShown ? adminPw : "•".repeat(adminPw.length);
-    var t = $("#pw-toggle");
-    if (t) t.textContent = pwShown ? "隐藏" : "显示";
+    var t = $("#pw-toggle"), pn = $("#pw-note");
+    if (ownerMode()) {
+      el.textContent = "（只存加密后的版本，谁都看不到原本的密码）";
+      if (t) t.hidden = true;
+      if (pn) pn.textContent = "改好以后，下次登录后台要用新密码。换手机时，在新手机的后台输入这个密码，就能把新手机设为老板装置。";
+    } else {
+      el.textContent = pwShown ? adminPw : "•".repeat(adminPw.length);
+      if (t) { t.hidden = false; t.textContent = pwShown ? "隐藏" : "显示"; }
+    }
     var r = $("#rpw-show");
     if (r) r.textContent = !resetPw ? "尚未设定" : rpwShown ? resetPw : "•".repeat(resetPw.length);
     var rt = $("#rpw-toggle");
@@ -3487,7 +3540,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!db || writeNotice()) { say("没有连上资料库，无法储存。", true); return; }
     saveBtn("#pw-save", "busy");
     try {
-      var stA = await saveRace(db.doc("config/admin").set({ pw: a, updatedAt: Date.now() }));
+      var stA;
+      if (ownerMode()) { await ownerSetPw(a); stA = "saved"; }
+      else { stA = await saveRace(db.doc("config/admin").set({ pw: a, updatedAt: Date.now() })); }
       adminPw = a;
       $("#pw-new").value = "";
       $("#pw-new2").value = "";
@@ -3676,9 +3731,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }).catch(function () { say("没有切换成功，请检查网络再试一次。"); });
   }
   document.addEventListener("click", function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"],[data-act="dev-remove"],[data-act="dev-leave"],[data-act="dev-rejoin"],[data-act="dev-rejoin-moved"]') : null;
+    var t = e.target && e.target.closest ? e.target.closest('[data-pro],[data-act="pro-close"],[data-act="pro-go"],[data-act="plan-set"],[data-act="dev-remove"],[data-act="dev-leave"],[data-act="dev-rejoin"],[data-act="dev-rejoin-moved"],[data-act="own-add"],[data-act="own-del"]') : null;
     if (!t) return;
     var act = t.getAttribute("data-act");
+    if (act === "own-add" || act === "own-del") {
+      e.preventDefault(); e.stopImmediatePropagation();
+      ownerSet(t.getAttribute("data-uid"), act === "own-add");
+      return;
+    }
     if (act === "dev-rejoin-moved") {
       e.preventDefault(); e.stopImmediatePropagation();
       try { localStorage.removeItem("xlb-store"); localStorage.removeItem("xlbShopOK"); localStorage.removeItem("xlb-key"); } catch (err) {}
@@ -3725,6 +3785,256 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
   }
   applyRole();
+  /* ---------- 老板装置 ----------
+     正式店家（有店家代码、用 Firebase）的后台权限由资料库规则把关，不再只靠画面上的密码：
+     stores/<店>/owners/<uid> 存在的装置才是「老板装置」，才能改菜单、店家设置、方案、密码、
+     移除装置、重置资料。管理者密码只存杂凑值 secret/owner.h = sha256("xlb-owner:<店>:<密码>")，
+     员工的装置读不到。一台装置成为老板装置的方式：建立店家的那台自动是；在后台输入正确的
+     管理者密码；或由别台老板装置在「装置」里设定。旧店第一次升级时，规则用原本 config/admin
+     的密码验证，验证后改存杂凑、删掉 config/admin。
+     Claude 版、电脑当主机、没有店家代码的旧版不走这套，照旧用管理者密码。 */
+  var ownerIs = false, ownerKnown = false, ownersAll = [], ownersUnsub = null;
+  function ownerMode() {
+    return !MODE_CLAUDE && !!storeId && !!authUid && !urlStore && !!getFdb() && !!(window.crypto && crypto.subtle && window.TextEncoder);
+  }
+  function ownerPre() { return "stores/" + storeId + "/"; }
+  async function pwProof(pw, store) {
+    var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("xlb-owner:" + (store || storeId) + ":" + pw));
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  function withTimeout(p, ms) {
+    return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej({ code: "timeout" }); }, ms); })]);
+  }
+  async function ownerCheck() {
+    if (!ownerMode()) { ownerKnown = true; ownerIs = false; renderOwnerHint(); return false; }
+    try { var s = await withTimeout(getFdb().doc(ownerPre() + "owners/" + authUid).get(), 8000); ownerIs = !!s.exists; ownerKnown = true; }
+    catch (e) { ownerKnown = false; }
+    renderOwnerHint();
+    if (ownerIs) ownerWatch();
+    return ownerIs;
+  }
+  function renderOwnerHint() {
+    var h = $("#owner-hint"); if (!h) return;
+    if (!ownerMode() || !ownerKnown) { h.hidden = true; return; }
+    h.hidden = false;
+    h.innerHTML = ownerIs
+      ? "👑 这台是<b>老板装置</b>。"
+      : "这台还不是老板装置。输入管理者密码登录后，这台就会成为<b>老板装置</b>（可以改菜单、店家设置、方案、装置）。员工共用的平板不建议设为老板装置。";
+  }
+  /* 后台登录：老板装置用密码杂凑比对；不是老板装置就用密码证明来认领。
+     回传 "ok"（已是老板）、"claimed"（这次设为老板）、"bad"（密码不对）、"net"（网络问题）。 */
+  async function ownerLogin(pw) {
+    var f = getFdb(), pre = ownerPre(), h = await pwProof(pw);
+    var me = null;
+    try { me = await withTimeout(f.doc(pre + "owners/" + authUid).get(), 8000); } catch (e) { return "net"; }
+    if (me.exists) {
+      var sec = null;
+      try { sec = await withTimeout(f.doc(pre + "secret/owner").get(), 8000); } catch (e) { return "net"; }
+      if (sec.exists) {
+        if (!(sec.data() && sec.data().h === h)) return "bad";
+        ownerIs = true; ownerKnown = true; renderOwnerHint(); ownerWatch();
+        return "ok";
+      }
+      /* 老板装置但还没有密码杂凑（旧店升级做到一半）：用这次输入的密码补上。 */
+      try { await withTimeout(f.doc(pre + "secret/owner").set({ h: h, at: Date.now() }), 10000); } catch (e) { return "net"; }
+      f.doc(pre + "config/admin").delete().catch(function () {});
+      ownerIs = true; renderOwnerHint(); ownerWatch();
+      return "ok";
+    }
+    try {
+      await withTimeout(f.doc(pre + "owners/" + authUid).set({ proof: h, at: Date.now(), kind: devKind(), os: devOs() }), 10000);
+    } catch (e) {
+      return e && e.code === "permission-denied" ? "bad" : "net";
+    }
+    ownerIs = true; ownerKnown = true; renderOwnerHint(); ownerWatch();
+    /* 旧店第一次升级：改存密码杂凑，删掉原本存明码的 config/admin。 */
+    try {
+      var s2 = await withTimeout(f.doc(pre + "secret/owner").get(), 8000);
+      if (!s2.exists) {
+        await withTimeout(f.doc(pre + "secret/owner").set({ h: h, at: Date.now() }), 10000);
+        f.doc(pre + "config/admin").delete().catch(function () {});
+      }
+    } catch (e) {}
+    return "claimed";
+  }
+  async function ownerSetPw(pw) {
+    var h = await pwProof(pw);
+    await withTimeout(getFdb().doc(ownerPre() + "secret/owner").set({ h: h, at: Date.now() }), 10000);
+  }
+  function ownerWatch() {
+    if (ownersUnsub || !ownerMode() || !ownerIs) return;
+    ownersUnsub = getFdb().collection(ownerPre() + "owners").onSnapshot(function (s) {
+      ownersAll = s.docs.map(function (d) { return d.id; });
+      if (ownersAll.indexOf(authUid) < 0 && !s.metadata.fromCache) { ownerIs = false; renderOwnerHint(); }
+      if (typeof adminTab !== "undefined" && adminTab === "devices") renderDevices();
+    }, function () { ownersUnsub = null; });
+  }
+  function ownerSet(uid, on) {
+    var f = getFdb(); if (!f || !ownerIs) return;
+    if (!on && ownersAll.length <= 1 && ownersAll.indexOf(uid) >= 0) {
+      showToast("至少要留一台老板装置。请先把另一台设为老板，再取消这台。", false, true, 4000);
+      return;
+    }
+    if (!on && uid === authUid && !confirm("取消后，这台就不能再进后台（除非再输入管理者密码）。确定吗？")) return;
+    var ref = f.doc(ownerPre() + "owners/" + uid);
+    (on ? ref.set({ at: Date.now(), by: authUid }) : ref.delete()).then(function () {
+      showToast(on ? "已设为老板装置" : "已取消老板装置", false, false, 2500);
+    }).catch(function () { showToast("没有成功，请检查网络再试一次。", false, true, 3500); });
+  }
+  function unlockAdminNow() {
+    adminUnlocked = true;
+    $("#admin-pw-err").hidden = true;
+    applyAdminGate();
+    loadAdmin();
+    loadEditorFromMenu();
+    if (adminTab === "menu") renderEditor();
+    restartAdminFeed();
+    if (typeof wizMaybeOpen === "function") wizMaybeOpen();
+  }
+  /* ---------- 开店精灵 ----------
+     新建立的店（config/shop.wiz = "todo"）第一次登录后台时自动打开，一步一步：
+     选菜单模板 → 付款方式 → 员工手机加入（店家代码）→ 客人扫码 QR 码。完成后记成 "done"。
+     之后可以在「店家设置」再打开。 */
+  var WIZ_PAY = ["LINE Pay", "街口支付", "信用卡", "转账", "Apple Pay", "全支付", "其他"];
+  var wizStep = 0, wizSkip = false, wizMsg = "", wizBusy = false, wizPaySel = null;
+  function wizMaybeOpen() {
+    if (wizSkip || shop.wiz !== "todo" || !adminUnlocked) return;
+    wizOpen(0);
+  }
+  function wizOpen(step) {
+    wizStep = step || 0; wizMsg = ""; wizBusy = false; wizPaySel = null;
+    $("#wiz").hidden = false;
+    wizRender();
+  }
+  function wizClose(later) {
+    $("#wiz").hidden = true;
+    if (later) wizSkip = true;
+  }
+  function wizRender() {
+    var body = $("#wiz-body"), steps = ["选菜单", "付款方式", "员工加入", "客人扫码"];
+    $("#wiz-steps").innerHTML = wizStep === 0 || wizStep > 4 ? "" : steps.map(function (n, i) {
+      return '<span class="wizdot' + (i + 1 === wizStep ? " wz-on" : i + 1 < wizStep ? " wz-ok" : "") + '">' + (i + 1 < wizStep ? "✓" : i + 1) + " " + n + "</span>";
+    }).join("");
+    var msg = wizMsg ? '<p class="' + (wizMsg.charAt(0) === "!" ? "err" : "note") + '">' + esc(wizMsg.replace(/^!/, "")) + "</p>" : "";
+    if (wizStep === 0) {
+      body.innerHTML = "<p>🎉 <b>" + esc(shop.name || "你的店") + "</b> 建好了！接下来 4 个步骤，大约 3 分钟就能开始接单：</p>" +
+        '<ol class="wizlist"><li>选一个菜单模板（之后可以改价格、加减品项）</li><li>选收款方式</li><li>让员工的手机加入这家店</li><li>印客人扫码点餐的 QR 码（可以之后再做）</li></ol>' +
+        '<div class="tools"><button type="button" class="send" data-act="wiz-next">开始</button><button type="button" class="ghost" data-act="wiz-later">之后再说</button></div>';
+      return;
+    }
+    if (wizStep === 1) {
+      var have = ITEMS.length;
+      body.innerHTML = "<h3>1. 选菜单</h3><p>选一个最接近你的店的菜单，马上就能用；价格和品项之后在「编辑菜单与价格」都能改。</p>" + msg +
+        '<div class="tplgrid">' + TEMPLATES.map(function (tp) {
+          return '<button type="button" class="tplbtn" data-act="wiz-tpl" data-k="' + esc(tp.key) + '"' + (wizBusy ? " disabled" : "") + "><b>" + esc(tp.name.replace(/模板$/, "")) + "</b><span>" + esc(tp.desc || "") + "</span></button>";
+        }).join("") + "</div>" +
+        '<div class="tools"><button type="button" class="ghost" data-act="wiz-next">' + (have ? "先用目前的菜单（" + have + " 个品项）" : "跳过，自己从空白开始") + "</button></div>";
+      return;
+    }
+    if (wizStep === 2) {
+      if (!wizPaySel) wizPaySel = (shop.pay && shop.pay.length ? shop.pay : ["LINE Pay", "街口支付"]).slice();
+      var all = WIZ_PAY.concat(wizPaySel.filter(function (m) { return WIZ_PAY.indexOf(m) < 0; }));
+      body.innerHTML = "<h3>2. 收款方式</h3><p>点选店里会收的方式（现金一定有）。收款时店员可以直接点选，晚上统计会分开算。</p>" + msg +
+        '<div class="chips wizpay"><span class="chip" aria-checked="true">现金</span>' + all.map(function (m) {
+          var on = wizPaySel.indexOf(m) >= 0;
+          return '<button type="button" class="chip" role="checkbox" aria-checked="' + on + '" data-act="wiz-pay" data-value="' + esc(m) + '">' + esc(m) + "</button>";
+        }).join("") + "</div>" +
+        '<p class="note">LINE Pay、街口这类收款码的照片，可以之后在「店家设置」上传，客人付款时会显示在收款画面。</p>' +
+        '<div class="tools"><button type="button" class="send" data-act="wiz-pay-save"' + (wizBusy ? " disabled" : "") + ">" + (wizBusy ? "储存中…" : "下一步") + '</button><button type="button" class="ghost" data-act="wiz-back">上一步</button></div>';
+      return;
+    }
+    if (wizStep === 3) {
+      var full = fullCode();
+      body.innerHTML = "<h3>3. 员工手机加入</h3><p>员工的手机或平板打开「使用者端」App，输入下面这组<b>店家代码</b>，就能点餐、出餐。</p>" +
+        '<p class="codebig">' + esc(full || storeId) + "</p>" +
+        (full && full.indexOf("-") > 0 ? "" : '<p class="err">这台装置还拿不到完整代码，请在「店家设置」查看。</p>') +
+        '<p class="note">「-」后面 6 码只给员工，不要贴在店外；客人扫的 QR 码里没有它。' + (isPro() ? "" : "免费版最多 " + PLAN_FREE_MAX_DEVICES + " 台手机或平板（例如 1 台点餐、1 台出餐）。") + "</p>" + msg +
+        '<div class="tools"><button type="button" class="btn-sm" data-act="wiz-copy">复制代码</button></div>' +
+        '<div class="tools"><button type="button" class="send" data-act="wiz-next">下一步</button><button type="button" class="ghost" data-act="wiz-back">上一步</button></div>';
+      return;
+    }
+    if (wizStep === 4) {
+      body.innerHTML = "<h3>4. 客人扫码点餐</h3><p>想让客人自己用手机扫码点餐，就印一张「排队点餐」QR 码贴在摊位上；客人点的单会直接出现在出餐画面。</p>" +
+        '<p class="note">也可以先不开放，之后在「客人扫码点餐」随时设定。员工在使用者端的「客人扫码」可以开放或停止接单。</p>' +
+        '<div class="tools"><button type="button" class="ghost" data-act="wiz-qr">现在去产生 QR 码</button></div>' +
+        '<div class="tools"><button type="button" class="send" data-act="wiz-finish"' + (wizBusy ? " disabled" : "") + '>完成</button><button type="button" class="ghost" data-act="wiz-back">上一步</button></div>';
+      return;
+    }
+    body.innerHTML = "<h3>开店完成 🎉</h3><p>菜单、收款方式都设好了。现在可以打开「使用者端」开始点餐。</p>" +
+      '<ul class="wizlist"><li>改价格、加品项：「编辑菜单与价格」</li><li>店名、币别、外送平台价、收款码照片：「店家设置」</li><li>看营业额：「统计」</li><li>手机换新、员工离职：「装置」</li></ul>' +
+      '<div class="tools"><a class="send" href="./" style="text-align:center;text-decoration:none">打开使用者端</a><button type="button" class="ghost" data-act="wiz-close">回到后台</button></div>';
+  }
+  async function wizPickTemplate(k) {
+    var tpl = TEMPLATES.filter(function (x) { return x.key === k; })[0];
+    if (!tpl || wizBusy) return;
+    var notice = writeNotice();
+    if (!db || notice) { wizMsg = "!" + (notice || "没有连上资料库，请检查网络。"); wizRender(); return; }
+    var items = tpl.items.slice(), cut = 0;
+    if (!isPro() && items.length > PLAN_FREE_MAX_ITEMS) { cut = items.length - PLAN_FREE_MAX_ITEMS; items = items.slice(0, PLAN_FREE_MAX_ITEMS); }
+    var keep = editItems, keepDirty = edDirty;
+    editItems = items.map(function (x) { var m = toEditorModel(baseCode === "TWD" ? x : convItem(x, "TWD", baseCode)); m.id = ""; return m; });
+    var res = collectItems();
+    if (typeof res === "string") { editItems = keep; edDirty = keepDirty; wizMsg = "!" + res; wizRender(); return; }
+    wizBusy = true; wizMsg = "正在套用「" + tpl.name.replace(/模板$/, "") + "」…"; wizRender();
+    try {
+      await saveRace(db.doc("config/menu").set({ items: res, updatedAt: Date.now() }));
+      edDirty = false;
+      applyMenu(res);
+      loadEditorFromMenu();
+      wizBusy = false; wizStep = 2;
+      wizMsg = "已套用「" + tpl.name.replace(/模板$/, "") + "」，共 " + res.length + " 个品项" + (cut ? "（免费版最多 " + PLAN_FREE_MAX_ITEMS + " 个，先放前 " + PLAN_FREE_MAX_ITEMS + " 个；改用进阶版就能全部加入）" : "") + "。";
+    } catch (e) {
+      editItems = keep; edDirty = keepDirty;
+      wizBusy = false; wizMsg = "!没有储存成功，请检查网络再试一次。";
+    }
+    wizRender();
+  }
+  async function wizSavePay() {
+    if (wizBusy) return;
+    var pay = (wizPaySel || []).filter(function (m) { return m && m !== "现金"; }).slice(0, 8);
+    wizBusy = true; wizRender();
+    try {
+      await saveRace(saveShopPatch({ pay: pay }));
+      shop.pay = pay;
+      wizBusy = false; wizMsg = ""; wizStep = 3;
+    } catch (e) {
+      wizBusy = false; wizMsg = "!没有储存成功，请检查网络再试一次。";
+    }
+    wizRender();
+  }
+  async function wizFinish() {
+    if (wizBusy) return;
+    wizBusy = true; wizRender();
+    try { await saveRace(saveShopPatch({ wiz: "done" })); shop.wiz = "done"; } catch (e) {}
+    wizBusy = false; wizStep = 5; wizMsg = ""; wizRender();
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('[data-act^="wiz-"]') : null;
+    if (!t) return;
+    var act = t.getAttribute("data-act");
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (act === "wiz-open") { if (adminUnlocked) wizOpen(0); return; }
+    if (act === "wiz-later") { wizClose(true); return; }
+    if (act === "wiz-close") { wizClose(true); return; }
+    if (act === "wiz-next") { wizMsg = ""; wizStep += 1; wizRender(); return; }
+    if (act === "wiz-back") { wizMsg = ""; wizStep = Math.max(0, wizStep - 1); wizRender(); return; }
+    if (act === "wiz-tpl") { wizPickTemplate(t.getAttribute("data-k")); return; }
+    if (act === "wiz-pay") {
+      var v = t.getAttribute("data-value"), i = (wizPaySel || []).indexOf(v);
+      if (!wizPaySel) wizPaySel = [];
+      if (i >= 0) wizPaySel.splice(i, 1); else wizPaySel.push(v);
+      wizRender(); return;
+    }
+    if (act === "wiz-pay-save") { wizSavePay(); return; }
+    if (act === "wiz-copy") {
+      var c = fullCode() || storeId;
+      var ok = function () { wizMsg = "已复制：" + c; wizRender(); };
+      try { navigator.clipboard.writeText(c).then(ok, function () { wizMsg = "请长按上面的代码复制。"; wizRender(); }); } catch (err) { wizMsg = "请长按上面的代码复制。"; wizRender(); }
+      return;
+    }
+    if (act === "wiz-qr") { wizClose(false); adminTab = "tables"; showAdminTab(); return; }
+    if (act === "wiz-finish") { wizFinish(); return; }
+  }, true);
   /* ---------- 装置数：免费版最多 2 台「使用者端」装置（手机、平板都算），进阶版不限 ----------
      每台装置在 stores/<店>/staff/<uid> 记下种类与最后使用时间；开过使用者端的标 useStaff。
      免费版依加入先后，前 2 台可以用，之后加入的会看到「超过上限」画面。只开后台端的装置不算台数。
@@ -3816,25 +4126,35 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     var users = devUsers(), others = devAll.filter(function (x) { return !x.useStaff; });
     var lim = isPro() ? 0 : PLAN_FREE_MAX_DEVICES;
+    var ownCtl = ownerMode() && ownerIs;
     var row = function (x, i) {
       var st = !x.useStaff ? '<span class="planbadge free">只用后台端，不算台数</span>'
         : (lim && i >= lim ? '<span class="planbadge free">超过免费版上限，停用中</span>' : '<span class="planbadge">使用中</span>');
-      return '<li class="devrow"><div>' + devLine(x) + (x.uid === authUid ? "　<b>（这台）</b>" : "") +
-        '<br><span class="note">加入 ' + (x.at ? new Date(x.at).toLocaleDateString() : "—") + "</span>　" + st + "</div>" +
-        '<button type="button" class="btn-sm" data-act="dev-remove" data-uid="' + esc(x.uid) + '">移除</button></li>';
+      var isOwn = ownCtl && ownersAll.indexOf(x.uid) >= 0;
+      return '<li class="devrow"><div>' + (isOwn ? "👑 " : "") + devLine(x) + (x.uid === authUid ? "　<b>（这台）</b>" : "") +
+        '<br><span class="note">加入 ' + (x.at ? new Date(x.at).toLocaleDateString() : "—") + "</span>　" + st +
+        (isOwn ? '　<span class="planbadge">老板装置</span>' : "") + "</div>" +
+        '<div class="devbtns">' +
+        (ownCtl ? '<button type="button" class="btn-sm" data-act="' + (isOwn ? "own-del" : "own-add") + '" data-uid="' + esc(x.uid) + '">' + (isOwn ? "取消老板" : "设为老板") + "</button>" : "") +
+        '<button type="button" class="btn-sm" data-act="dev-remove" data-uid="' + esc(x.uid) + '">移除</button></div></li>';
     };
     box.innerHTML = "<h3>装置</h3>" +
       "<p>使用者端装置（点餐、出餐、出餐看板）：<b>" + users.length + "</b> 台" +
       (lim ? "　免费版上限 <b>" + lim + "</b> 台" : "　进阶版不限台数") + "</p>" +
       '<ul class="devlist">' + users.map(row).join("") + others.map(function (x) { return row(x, 0); }).join("") + "</ul>" +
-      '<p class="note">免费版依加入先后，前 ' + PLAN_FREE_MAX_DEVICES + " 台可以用。移除一台后，那台会立刻退出这家店，要再输入完整店家代码才能回来；排在后面的装置会自动补上。客人扫 QR 码用的手机不算台数。</p>";
+      '<p class="note">免费版依加入先后，前 ' + PLAN_FREE_MAX_DEVICES + " 台可以用。移除一台后，那台会立刻退出这家店，要再输入完整店家代码才能回来；排在后面的装置会自动补上。客人扫 QR 码用的手机不算台数。</p>" +
+      (ownCtl ? '<p class="note">👑 老板装置才能进后台改菜单、店家设置、方案、密码和装置。员工共用的平板不建议设为老板装置。换手机时，在新手机的后台输入管理者密码，就会自动设为老板装置。</p>' : "");
   }
   function devRemove(uid) {
     var x = devAll.filter(function (d) { return d.uid === uid; })[0];
     var self = uid === authUid;
     if (!confirm((self ? "这是你现在用的这台。" : "") + "确定要移除「" + (x ? (x.kind || "装置") + (x.os ? "（" + x.os + "）" : "") : "这台装置") + "」吗？移除后它会退出这家店。")) return;
     var f = devFdb || getFdb(); if (!f) return;
-    f.doc("stores/" + storeId + "/staff/" + uid).delete().then(function () {
+    var wasOwner = ownersAll.indexOf(uid) >= 0;
+    if (wasOwner && ownersAll.length <= 1) { showToast("这是唯一的老板装置，不能移除。请先把另一台设为老板。", false, true, 4000); return; }
+    (wasOwner ? f.doc("stores/" + storeId + "/owners/" + uid).delete() : Promise.resolve()).then(function () {
+      return f.doc("stores/" + storeId + "/staff/" + uid).delete();
+    }).then(function () {
       showToast("已移除装置", false, false, 2500);
     }).catch(function () { showToast("没有移除成功，请检查网络再试一次。", false, true, 3500); });
   }
@@ -4212,15 +4532,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       e.preventDefault();
       var pw = $("#admin-pw").value.trim();
       $("#admin-pw").value = "";
+      var perr = $("#admin-pw-err");
+      if (ownerMode()) {
+        var go = $("#admin-pw-go"); go.disabled = true; perr.hidden = true;
+        ownerLogin(pw).then(function (r) {
+          go.disabled = false;
+          if (r === "ok" || r === "claimed") {
+            unlockAdminNow();
+            if (r === "claimed") showToast("这台已设为老板装置 👑", false, false, 3000);
+          } else {
+            perr.textContent = r === "net" ? "需要连上网络才能登录后台，请检查网络再试一次。" : "密码不对，请再试一次。";
+            perr.hidden = false;
+          }
+        }).catch(function () { go.disabled = false; perr.textContent = "登录没有完成，请再试一次。"; perr.hidden = false; });
+        return;
+      }
       if (pw === adminPw) {
-        adminUnlocked = true;
-        $("#admin-pw-err").hidden = true;
-        applyAdminGate();
-        loadAdmin();
-        loadEditorFromMenu();
-        if (adminTab === "menu") renderEditor();
+        unlockAdminNow();
       } else {
-        $("#admin-pw-err").hidden = false;
+        perr.textContent = "密码不对，请再试一次。";
+        perr.hidden = false;
       }
     }
   });
@@ -4385,15 +4716,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!code) { gateSay("#gate-cerr", "请再按一次建立。"); return; }
       var pre = "stores/" + code + "/";
       await signIn();
-      var nk = "";
-      if (authUid) {
-        nk = genKey();
-        await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now() });
-        await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
-      }
+      if (!authUid) throw { message: "无法登入资料库" };
+      var nk = genKey();
+      /* 顺序很重要：先登记员工装置、再成为老板装置（这时还没有加入码和店家资料），
+         再存密码杂凑与员工加入码，最后才写店家资料。 */
+      await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now(), kind: devKind(), os: devOs() });
+      await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "create" });
+      await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(a1, code), at: Date.now() });
+      await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
       saveKey(nk);
-      await gateFdb.doc(pre + "config/admin").set({ pw: a1, updatedAt: Date.now() });
-      await gateFdb.doc(pre + "config/shop").set({ name: name, cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "free", setup: true, updatedAt: Date.now() });
+      await gateFdb.doc(pre + "config/shop").set({ name: name, cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "free", wiz: "todo", setup: true, updatedAt: Date.now() });
       try { localStorage.setItem("xlb-store", code); } catch (e) {}
       $("#gate-create").hidden = true; $("#gate-done").hidden = false; $("#gate-code").textContent = code + (nk ? "-" + nk : "");
     } catch (e) {
@@ -4425,21 +4757,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       prog("正在建立店家 " + code + "…");
       var nk = genKey();
-      await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now() });
+      var oldAdmin = ADMIN_PASSWORD;
+      try { var oa = await gateFdb.doc("config/admin").get(); if (oa.exists && oa.data() && /^\d{4,12}$/.test(String(oa.data().pw || ""))) oldAdmin = String(oa.data().pw); } catch (e) {}
+      try {
+        await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now(), kind: devKind(), os: devOs() });
+        await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "migrate" });
+      } catch (e) {
+        /* 上次转移做到一半：如果这台已经是老板装置，就沿用原本的员工加入码继续 */
+        var mine = await gateFdb.doc(pre + "owners/" + authUid).get().catch(function () { return null; });
+        if (!mine || !mine.exists) throw e;
+        var jk = await gateFdb.doc(pre + "secret/join").get().catch(function () { return null; });
+        if (jk && jk.exists && jk.data() && jk.data().key) nk = String(jk.data().key);
+      }
+      await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(oldAdmin, code), at: Date.now() });
       await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
       saveKey(nk);
-      var n = 0, hasShop = false, hasAdmin = false;
+      var n = 0, hasShop = false, hasAdmin = true;
       var cols = ["config", "soldout", "meta", "orders"];
       for (var ci = 0; ci < cols.length; ci++) {
         var cn = cols[ci];
         var snap = await gateFdb.collection(cn).get();
-        var docs = snap.docs.filter(function (d) { return !(cn === "config" && d.id === "moved"); });
+        var docs = snap.docs.filter(function (d) { return !(cn === "config" && (d.id === "moved" || d.id === "admin")); });
         for (var i = 0; i < docs.length; i += 400) {
           var b = gateFdb.batch();
           docs.slice(i, i + 400).forEach(function (d) {
             var v = d.data() || {};
             if (cn === "config" && d.id === "shop") { hasShop = true; v = Object.assign({}, v, { setup: true, plan: v.plan === "free" ? "free" : "pro", updatedAt: Date.now() }); }
-            if (cn === "config" && d.id === "admin") hasAdmin = true;
             b.set(gateFdb.doc(pre + cn + "/" + d.id), v); n++;
           });
           await b.commit();
@@ -5624,8 +5967,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["台湾啤酒", "Taiwan Beer", "台湾ビール", "대만 맥주", "بيرة تايوان", "בירה טייוואנית", "Bir Taiwan", "Bia Đài Loan", "เบียร์ไต้หวัน", "Taiwan Beer"],
     ["汽水", "Soda", "ソーダ", "탄산음료", "صودا", "סודה", "Soda", "Nước ngọt có ga", "น้ำอัดลม", "Soda"]
   ];
-var TW_CHARS = "笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
-  var TW_TO = "筆紀帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
+var TW_CHARS = "职离灵验领杂顺凑证谁笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
+  var TW_TO = "職離靈驗領雜順湊證誰筆紀帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
   var TW_PHRASES = {"干锅": "乾鍋", "每台手机都要能上网": "每台手機都要能上網", "分钟": "分鐘", "制作": "製作", "這台是主機": "這台是主機", "新增一台设备": "新增一台設備", "传统饭团": "傳統飯糰", "每台手機都要能上網": "每台手機都要能上網", "每台手机都能上网时使用": "每台手機都能上網時使用", "打印": "列印", "而且兩台手機連在同一個": "而且兩台手機連在同一個", "请确认两台设备在同一个": "請確認兩台設備在同一個", "面条": "麵條", "这台是主机": "這台是主機", "每台手機都能上網時使用": "每台手機都能上網時使用", "台湾": "台灣", "屋台": "屋台", "这台手机好像没有连上": "這台手機好像沒有連上", "尽量在": "儘量在", "汤面": "湯麵", "看到重复出现的备注": "看到重複出現的備註", "面筋": "麵筋", "这台手机要做什么": "這台手機要做什麼", "面包": "麵包", "这台设备要退出这家店吗": "這台設備要退出這家店嗎", "吐司炒面小吃店模板": "吐司炒麵小吃店模板", "刀削面": "刀削麵", "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "备注": "備註", "新增一台员工手机时": "新增一台員工手機時", "一台主机存资料": "一台主機存資料", "担仔面": "擔仔麵", "会用备份取代这台主机目前所有资料": "會用備份取代這台主機目前所有資料", "制作中": "製作中", "请长按文字手动复制": "請長按文字手動複製", "炒面": "炒麵", "这台加入主机": "這台加入主機", "牛肉面": "牛肉麵", "素饭团": "素飯糰", "饭团店模板": "飯糰店模板", "肉松蛋": "肉鬆蛋", "拌面": "拌麵", "与专业丝两个为丽么乌乐习于从价会传体余储关养内写冲决况凉减击刚删别动势区单卖占卤参双变台叶号后吗启咸响团围图圆块备复够头夹妈实宫宽对层屉岚带帮干并库应开弃张弹当录态总惯扬择换摊数断无时显机权条来柠标栏样检残汉汤没浅浆浓温湾炖点炼烧烫热状独猪现电画盐盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶范萝营萨葱虾补装见计订认让议记设词试话该语请诺读调负贡责败账货购贴资趋车转轻载辑输过还这进连选酱里钟钮钱铁销锁锅闭间阅阳际隐页项顿预颗额风饭饮饺饼马鱼鱿鲔鲜鸡麦麺黄龙": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "或把代码复制给主机": "或把代碼複製給主機", "其中一台当": "其中一台當", "台設備": "台設備", "请稍后几分钟再试": "請稍後幾分鐘再試", "或把下面的代码复制给对方": "或把下面的代碼複製給對方", "牛肉炒面": "牛肉炒麵", "資料只存在這台主機的瀏覽器裡": "資料只存在這台主機的瀏覽器裡", "一台主機存資料": "一台主機存資料", "台湾啤酒": "台灣啤酒", "肉松": "肉鬆", "整间店只要一台": "整間店只要一台", "但每台設備都要掃碼配對": "但每台設備都要掃碼配對", "请让这台手机一直开着": "請讓這台手機一直開著", "這台手機的角色": "這台手機的角色", "码或复制贴上": "碼或複製貼上", "面粉": "麵粉", "這台當主機": "這台當主機", "清炖牛肉面": "清燉牛肉麵", "这台手机的角色": "這台手機的角色", "这台设备的角色": "這台設備的角色", "第一次在這台手機打開時需要輸入一次": "第一次在這台手機打開時需要輸入一次", "其中一台當": "其中一台當", "這台手機好像沒有連上": "這台手機好像沒有連上", "台": "台", "麻酱面": "麻醬麵", "整間店只要一台": "整間店只要一台", "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "这台设备透过浏览器连到店里的主机": "這台設備透過瀏覽器連到店裡的主機", "分钟订单数直条图": "分鐘訂單數直條圖", "一并把目前菜单的价格依汇率换算": "一併把目前菜單的價格依匯率換算", "每台手机自己记住": "每台手機自己記住", "凉面": "涼麵", "榨菜肉丝面": "榨菜肉絲麵", "但每台设备都要扫码配对": "但每台設備都要掃碼配對", "这台设备退出这家店": "這台設備退出這家店", "會用備份取代這台主機目前所有資料": "會用備份取代這台主機目前所有資料", "台灣": "台灣", "这台当主机": "這台當主機", "這台手機要做什麼": "這台手機要做什麼", "這台設備透過瀏覽器連到店裡的主機": "這台設備透過瀏覽器連到店裡的主機", "請確認兩台設備在同一個": "請確認兩台設備在同一個", "這台手機的": "這台手機的", "复制": "複製", "肉松蛋饭团": "肉鬆蛋飯糰", "与专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻层屉届岚币带帮干并库应开弃张弹归当录态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检欢残汇汉汤没浅浆浏浓温湾炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见览计订认让议讯记许设识词试话该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭间阅阳际隐页项须顿预颗额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "请改用复制贴上": "請改用複製貼上", "新增一台設備": "新增一台設備", "阳春面": "陽春麵", "意大利面": "義大利麵", "萝卜糕": "蘿蔔糕", "請讓這台手機一直開著": "請讓這台手機一直開著", "烧肉蛋饭团": "燒肉蛋飯糰", "而且两台手机连在同一个": "而且兩台手機連在同一個", "复制回应码": "複製回應碼", "更改后这台设备会重新载入": "更改後這台設備會重新載入", "分钟后": "分鐘後", "各组合并计算": "各組合併計算", "台灣啤酒": "台灣啤酒", "乌龙面": "烏龍麵", "特制备注": "特製備註", "這台加入主機": "這台加入主機", "台设备": "台設備", "每台手機自己記住": "每台手機自己記住", "這台設備的角色": "這台設備的角色", "更改後這台設備會重新載入": "更改後這台設備會重新載入", "豆干": "豆乾", "订单上的付款字段": "訂單上的付款欄位", "牛肉面店模板": "牛肉麵店模板", "红烧牛肉面": "紅燒牛肉麵", "这台手机的": "這台手機的", "已复制": "已複製", "海鲜炒面": "海鮮炒麵", "张制作中": "張製作中", "面茶红茶拿铁": "麵茶紅茶拿鐵", "第一次在这台手机打开时需要输入一次": "第一次在這台手機打開時需要輸入一次", "饭团": "飯糰", "包含还在制作中的": "包含還在製作中的", "复制邀请码": "複製邀請碼", "资料只存在这台主机的浏览器里": "資料只存在這台主機的瀏覽器裡", "干面": "乾麵"};
 
   /* ---------- 预计等候时间 ---------- */
@@ -5674,7 +6017,7 @@ var TW_CHARS = "笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝�
     var newDay = shop.etaAutoDay !== today;
     if (!newDay && Math.abs(v - (shop.etaAuto || 0)) < 0.1) return;
     etaSaveAt = Date.now();
-    saveShopPatch({ etaAuto: v, etaPrior: prior, etaAutoDay: today }).catch(function () {});
+    saveShopFields({ etaAuto: v, etaPrior: prior, etaAutoDay: today }).catch(function () {});
   }
   function renderEtaNote() {
     var n = $("#shop-etanow"); if (!n) return;
@@ -5874,7 +6217,7 @@ var TW_CHARS = "笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝�
     var m = $("#acc-msg");
     var say = function (t, bad) { if (m) { m.textContent = t; m.className = bad ? "err" : "note"; m.hidden = false; } };
     if (!db) { say("没有连上资料库。", true); return; }
-    saveShopPatch({ qopen: open }).then(function () { shop.qopen = open; updateAcceptUi(); say(open ? "已开始接受扫码点单。" : "已停止接受扫码点单。", false); showToast(open ? "已开放扫码点单" : "已停止扫码点单", true, false, 2500); })
+    saveShopFields({ qopen: open }).then(function () { shop.qopen = open; updateAcceptUi(); say(open ? "已开始接受扫码点单。" : "已停止接受扫码点单。", false); showToast(open ? "已开放扫码点单" : "已停止扫码点单", true, false, 2500); })
       .catch(function () { say("没有储存成功，请再试一次。", true); });
   }
   function acceptSched() {

@@ -33,6 +33,41 @@ service cloud.firestore {
              ['lines', 'total', 'cutlery', 'bag', 'dine', 'pickupAt', 'phoneTail', 'rush', 'editedAt', 'status', 'cancelledAt'])
         && request.resource.data.lines is list && request.resource.data.lines.size() <= 80;
     }
+    // ---------- 老板装置 ----------
+    // stores/<店>/owners/<uid> 存在的装置是「老板装置」：菜单、店家设置、方案、密码、
+    // 员工加入码、移除装置、删除订单与重置资料，只有老板装置能做。
+    // 管理者密码只存杂凑值 secret/owner.h = sha256("xlb-owner:<店>:<密码>")，员工的装置读不到。
+    function isOwner(store) {
+      return signedIn() && exists(/databases/$(database)/documents/stores/$(store)/owners/$(request.auth.uid));
+    }
+    function hasOwnerSecret(store) {
+      return exists(/databases/$(database)/documents/stores/$(store)/secret/owner);
+    }
+    function pwHash(store, pw) {
+      return hashing.sha256('xlb-owner:' + store + ':' + pw).toHexString().lower();
+    }
+    // 一台装置自己成为老板装置（必须先是这家店的员工装置），三种情况之一：
+    //  1) 刚建立的新店：还没有员工加入码、老板密码、店家资料 —— 建立店家的那台
+    //  2) 已设定老板密码：带着正确密码的杂凑当证明（proof）
+    //  3) 旧店第一次升级：还没有老板密码，用原本 config/admin 里的管理者密码验证
+    function ownerClaimOk(store, uid) {
+      let p = request.resource.data.get('proof', '');
+      return signedIn() && request.auth.uid == uid && isStaff(store) && (
+        (!hasKey(store) && !hasOwnerSecret(store)
+          && !exists(/databases/$(database)/documents/stores/$(store)/config/shop))
+        || (hasOwnerSecret(store)
+          && p == get(/databases/$(database)/documents/stores/$(store)/secret/owner).data.h)
+        || (!hasOwnerSecret(store)
+          && exists(/databases/$(database)/documents/stores/$(store)/config/admin)
+          && p == pwHash(store, get(/databases/$(database)/documents/stores/$(store)/config/admin).data.pw))
+      );
+    }
+    // 员工装置能改的店家设定：开放／停止扫码点单、出餐时间自动校正
+    function staffShopEdit() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['qopen', 'etaAuto', 'etaPrior', 'etaAutoDay', 'updatedAt']);
+    }
+
     function counterOk() {
       let d = request.resource.data;
       return d.keys().hasOnly(['n', 'lockHolder', 'lockUntil'])
@@ -43,31 +78,46 @@ service cloud.firestore {
       // 员工名单：只有知道「员工加入码」的设备才能把自己加进来
       match /staff/{uid} {
         allow get: if signedIn() && (request.auth.uid == uid || isStaff(store));
-        allow list, delete: if isStaff(store);
+        allow list: if isStaff(store);
+        allow delete: if isOwner(store);
         allow create, update: if signedIn() && request.auth.uid == uid
           && (!hasKey(store) || request.resource.data.key == keyOf(store));
       }
+      match /owners/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isOwner(store));
+        allow list, update, delete: if isOwner(store);
+        // 自己认领（见 ownerClaimOk），或由老板装置把另一台员工装置设为老板
+        allow create: if ownerClaimOk(store, uid)
+          || (isOwner(store) && exists(/databases/$(database)/documents/stores/$(store)/staff/$(uid)));
+      }
+      // 员工加入码（join）、老板密码杂凑（owner）：只有老板装置能看、能改
       match /secret/{d} {
-        allow read, write: if isStaff(store);
+        allow read, write: if isOwner(store);
       }
       match /config/{d} {
-        allow read: if signedIn() && (d == 'shop' || d == 'menu' || isStaff(store));
-        allow write: if isStaff(store);
+        allow read: if signedIn() && (d == 'shop' || d == 'menu'
+          || (d != 'admin' && d != 'resetpw' && isStaff(store)) || isOwner(store));
+        allow create, delete: if isOwner(store);
+        allow update: if isOwner(store) || (d == 'shop' && isStaff(store) && staffShopEdit());
       }
       match /soldout/{d} {
         allow read: if signedIn();
-        allow write: if isStaff(store);
+        allow create, update: if isStaff(store);
+        allow delete: if isOwner(store);
       }
       match /meta/{d} {
         allow read: if signedIn();
         allow create, update: if signedIn() && (counterOk() || isStaff(store));
-        allow delete: if isStaff(store);
+        allow delete: if isOwner(store);
       }
       match /orders/{d} {
         allow read: if signedIn();
         allow create: if signedIn() && (guestOrderNew() || isStaff(store));
         allow update: if signedIn() && (guestOrderEdit() || isStaff(store));
-        allow delete: if isStaff(store);
+        // 员工装置只能清掉 40 天以前的旧单（自动清理）；删今天的单、重置资料只有老板装置能做
+        allow delete: if isOwner(store) || (isStaff(store)
+          && resource.data.createdAt is number
+          && resource.data.createdAt < request.time.toMillis() - 40 * 86400000);
       }
     }
 
