@@ -1,7 +1,8 @@
 rules_version = '2';
 // 摊车订单 —— 安全规则（需要先在 Firebase 控制台开启「匿名」登录）
 // 员工设备：stores/<店>/staff/<uid> 存在的设备，可读写这家店的全部资料。
-// 客人（扫 QR 码）：只能看菜单与店家设置、看订单进度、新增自己的点单、修改或取消自己还没做的单。
+// 客人（扫 QR 码）：只能看菜单与店家设置、看订单进度；店家「开放扫码点单」时才能新增自己的点单，
+// 而且内容的大小、时间、号码都有上限；还没做的单可以修改或取消。
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -14,16 +15,43 @@ service cloud.firestore {
     function keyOf(store) {
       return get(/databases/$(database)/documents/stores/$(store)/secret/join).data.key;
     }
-    function guestOrderNew() {
+
+    // ---------- 客人的点单：每个栏位都有上限，避免有人灌爆资料库或弄乱出餐画面 ----------
+    function near(ms) {   // 时间要在前后 1 小时内
+      return ms > request.time.toMillis() - 3600000 && ms < request.time.toMillis() + 3600000;
+    }
+    // 每一行刚好 5 个栏位（name、unit、qty、opts、price），文字合计不超过 600 字，数量和价格必须是数字。
+    // 规则没有回圈、一次最多算 1000 个运算，所以写得很省；一张客人单最多 20 种品项（App 里也有同样的提醒）。
+    function k(l) {
+      return l.size() == 5 && (l.name + l.unit + l.opts.join('')).size() < 600 && l.qty + l.price < 1000000;
+    }
+    function linesOk(a) {
+      let n = a.size();
+      return n > 0 && n <= 20 && k(a[0])
+        && (n < 2 || k(a[1])) && (n < 3 || k(a[2])) && (n < 4 || k(a[3])) && (n < 5 || k(a[4]))
+        && (n < 6 || k(a[5])) && (n < 7 || k(a[6])) && (n < 8 || k(a[7])) && (n < 9 || k(a[8]))
+        && (n < 10 || k(a[9])) && (n < 11 || k(a[10])) && (n < 12 || k(a[11])) && (n < 13 || k(a[12]))
+        && (n < 14 || k(a[13])) && (n < 15 || k(a[14])) && (n < 16 || k(a[15])) && (n < 17 || k(a[16]))
+        && (n < 18 || k(a[17])) && (n < 19 || k(a[18])) && (n < 20 || k(a[19]));
+    }
+    function guestCommon(d) {   // 比大小时型别不对会直接判定失败，所以不用另外检查是不是数字
+      return d.total >= 0 && d.total <= 10000000 && linesOk(d.lines)
+        && (d.cutlery + d.bag + d.dine + d.phoneTail).size() < 60;
+    }
+    function shopOpen(store) {
+      return get(/databases/$(database)/documents/stores/$(store)/config/shop).data.get('qopen', false) == true;
+    }
+    function guestOrderNew(store) {
       let d = request.resource.data;
       return d.uid == request.auth.uid
+        && d.keys().hasOnly(['no', 'shown', 'day', 'createdAt', 'status', 'total', 'cutlery', 'bag', 'dine', 'pickupAt', 'phoneTail', 'rush', 'lines', 'uid', 'table', 'src'])
         && d.status == 'pending'
         && d.src in ['customer', 'queue']
-        && d.lines is list && d.lines.size() > 0 && d.lines.size() <= 80
-        && d.total is number && d.total >= 0
-        && d.no is number && d.shown is number
-        && d.day is string && d.createdAt is number
-        && !('payStatus' in d) && !('doneAt' in d) && !('paidAt' in d);
+        && d.no >= 1 && d.no <= 100000 && d.shown >= 0 && d.shown <= 999
+        && d.day.matches('^20[0-9]{6}$') && near(d.createdAt)
+        && d.table >= 0 && d.table <= 999 && d.rush == false && d.pickupAt == null
+        && guestCommon(d)
+        && shopOpen(store);
     }
     function guestOrderEdit() {
       return resource.data.uid == request.auth.uid
@@ -31,11 +59,13 @@ service cloud.firestore {
         && request.resource.data.status in ['pending', 'cancelled']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
              ['lines', 'total', 'cutlery', 'bag', 'dine', 'pickupAt', 'phoneTail', 'rush', 'editedAt', 'status', 'cancelledAt'])
-        && request.resource.data.lines is list && request.resource.data.lines.size() <= 80;
+        && request.resource.data.get('rush', false) == false
+        && guestCommon(request.resource.data);
     }
+
     // ---------- 老板装置 ----------
     // stores/<店>/owners/<uid> 存在的装置是「老板装置」：菜单、店家设置、方案、密码、
-    // 员工加入码、移除装置、删除订单与重置资料，只有老板装置能做。
+    // 员工加入码、移除装置、删除订单与重置资料、删除整家店，只有老板装置能做。
     // 管理者密码只存杂凑值 secret/owner.h = sha256("xlb-owner:<店>:<密码>")，员工的装置读不到。
     function isOwner(store) {
       return signedIn() && exists(/databases/$(database)/documents/stores/$(store)/owners/$(request.auth.uid));
@@ -68,17 +98,22 @@ service cloud.firestore {
         .hasOnly(['qopen', 'etaAuto', 'etaPrior', 'etaAutoDay', 'updatedAt']);
     }
 
-    function counterOk() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['n', 'lockHolder', 'lockUntil'])
-        && (!('n' in d) || (d.n is number && d.n >= 0 && d.n <= 100000));
+    // 客人取号：流水号一次最多往上跳 60，取餐号的保留时间最多 1 小时。
+    // 不要求「一定比现在大」：两个人同时取号时，晚到的那个会先撞到这条规则而被直接拒绝，就不会自动重试了；
+    // 号码被改小也没有影响，App 取号时会和今天订单里最大的号码比较。
+    function guestMeta(d) {
+      let x = request.resource.data;
+      return x.keys().hasOnly(['n', 'lockHolder', 'lockUntil']) && x.n is number && (
+        (d.matches('^s-[0-9]{1,2}$') && x.lockUntil is number && x.lockUntil < request.time.toMillis() + 3600000)
+        || (d.matches('^counter-20[0-9]{6}$')
+          && x.n >= 1 && x.n <= (resource == null ? 2000 : resource.data.get('n', 0) + 60)));
     }
 
     match /stores/{store} {
       // 员工名单：只有知道「员工加入码」的设备才能把自己加进来
       match /staff/{uid} {
-        allow get: if signedIn() && (request.auth.uid == uid || isStaff(store));
-        allow list: if isStaff(store);
+        allow get: if signedIn() && (request.auth.uid == uid || isStaff(store) || isOwner(store));
+        allow list: if isStaff(store) || isOwner(store);
         allow delete: if isOwner(store);
         allow create, update: if signedIn() && request.auth.uid == uid
           && (!hasKey(store) || request.resource.data.key == keyOf(store));
@@ -107,12 +142,12 @@ service cloud.firestore {
       }
       match /meta/{d} {
         allow read: if signedIn();
-        allow create, update: if signedIn() && (counterOk() || isStaff(store));
+        allow create, update: if signedIn() && (guestMeta(d) || isStaff(store));
         allow delete: if isOwner(store);
       }
       match /orders/{d} {
         allow read: if signedIn();
-        allow create: if signedIn() && (guestOrderNew() || isStaff(store));
+        allow create: if signedIn() && (guestOrderNew(store) || isStaff(store));
         allow update: if signedIn() && (guestOrderEdit() || isStaff(store));
         // 员工装置只能清掉 40 天以前的旧单（自动清理）；删今天的单、重置资料只有老板装置能做
         allow delete: if isOwner(store) || (isStaff(store)
@@ -122,12 +157,15 @@ service cloud.firestore {
     }
 
     // 旧的单店资料（没有店家代码的最早版本）：只要求已登录。
-    // 转移到正式店家（后台端写入 config/moved）之后，旧资料一律只能读、不能改：
-    // 避免有人改掉 config/moved，把旧 QR 码的客人导到别的店。
+    // 转移到正式店家（后台端写入 config/moved）之后，旧资料一律只能读、不能改，
+    // 旧的管理者密码也不能再读：避免有人改掉 config/moved 或拿到沿用的密码。
     function legacyOpen() {
       return signedIn() && !exists(/databases/$(database)/documents/config/moved);
     }
-    match /config/{d}  { allow read: if signedIn(); allow write: if legacyOpen(); }
+    match /config/{d}  {
+      allow read: if signedIn() && (!(d in ['admin', 'resetpw']) || legacyOpen());
+      allow write: if legacyOpen();
+    }
     match /orders/{d}  { allow read: if signedIn(); allow write: if legacyOpen(); }
     match /soldout/{d} { allow read: if signedIn(); allow write: if legacyOpen(); }
     match /meta/{d}    { allow read: if signedIn(); allow write: if legacyOpen(); }

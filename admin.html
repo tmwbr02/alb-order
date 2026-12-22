@@ -541,7 +541,12 @@ body { background-image: var(--sky, none); background-attachment: fixed; }
 #v-kitchen .tools { gap: 8px; }
 #v-kitchen .tools .ghost { min-height: 44px; padding: 0 14px; font-size: 16px; }
 #v-kitchen .tools:not(.open) > .sizes, #v-kitchen .tools:not(.open) > #accept-btn, #v-kitchen .tools:not(.open) > .langbox { display: none; }
-#v-kitchen .tools.open .kmore-btn { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#v-kitchen .tools.open .kmore-btn, #v-order .tools.open .kmore-btn { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#v-order .tools { gap: 8px; }
+#v-order .tools .ghost { min-height: 46px; padding: 0 14px; font-size: 17px; }
+#v-order .tools:not(.open) > .sizes, #v-order .tools:not(.open) > #sound-order:not(.need), #v-order .tools:not(.open) > .langbox, #v-order .tools:not(.open) > .keepinfo, #v-order .tools:not(.open) > .keepbtn { display: none; }
+.tools .ghost.need { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.done-moved { margin: 4px 0 0; font-weight: 700; color: var(--warn); }
 #v-kitchen .sum { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 8px 14px; border-radius: 12px; }
 #v-kitchen .sum-label { font-size: 15px; }
 #v-kitchen .sum-list { gap: 4px 16px; }
@@ -737,6 +742,7 @@ body.role-admin #v-admin .titles .back { display: none; }
     <button type="button" class="ghost" id="sound-order" data-act="sound">出餐提醒音：关</button>
     <button type="button" class="ghost" id="open-orders" data-act="orders-open"><span id="open-orders-label">已点订单（0）</span></button>
     <button type="button" class="ghost" id="voice-open-o" data-act="voice-open" data-pro="语音点单">🎤 语音点单</button>
+    <button type="button" class="ghost kmore-btn" data-act="kmore" aria-expanded="false">⚙ 更多设定</button>
   </div>
   <p class="banner" id="banner-order" hidden></p>
   <details class="stbox"><summary>品项状态设定：售完、要等多久、剩余数量</summary><div class="stlist" id="sold-chips-o"></div></details>
@@ -855,7 +861,7 @@ body.role-admin #v-admin .titles .back { display: none; }
         <button type="button" id="at-shop" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="shop">店家设置</button>
         <button type="button" id="at-voice" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="voice" data-pro="语音点单训练">语音点单训练</button>
         <button type="button" id="at-pass" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="pass">密码</button>
-        <button type="button" id="at-reset" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="reset">重置今天</button>
+        <button type="button" id="at-reset" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="reset">重置与删除</button>
         <button type="button" id="at-plan" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="plan">方案（免费／进阶）</button>
         <button type="button" id="at-devices" class="chip" role="radio" aria-checked="false" data-act="admin-tab" data-value="devices">装置</button>
       </div>
@@ -1008,6 +1014,7 @@ body.role-admin #v-admin .titles .back { display: none; }
     <div class="stack" id="panel-reset" hidden>
       <div class="card"><h3>重置今天</h3><div class="stack" id="reset-box"></div></div>
       <div class="card"><h3>重置所有资料</h3><div class="stack" id="rall-box"></div></div>
+      <div class="card" id="kill-card" hidden><h3>删除这家店</h3><div class="stack" id="kill-box"></div></div>
     </div>
   </div>
 </div>
@@ -1877,6 +1884,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (h) return h;
     return freeFrom(61, 99) || 0;
   }
+  /* 可用的取餐号，第一个是先显示给客人看的；正式取号时如果刚好被别台抢走，就依序换下一个。 */
+  function shownList() {
+    var first = pickShown(), used = activeShown(), out = first ? [first] : [];
+    for (var k = first + 1; k <= 60 && out.length < 12; k++) if (!used[k]) out.push(k);
+    for (var j = 1; j <= 99 && out.length < 16; j++) if (!used[j] && out.indexOf(j) < 0) out.push(j);
+    return out;
+  }
+  var SHOWN_HOLD = 45000;   /* 只需要撑过「别台还没看到这张单」的空档；之后由今天的订单清单判断 */
   function queueBlock() {
     var pend = todayOrders.filter(function (o) { return o.status === "pending"; }).length;
     if (pend >= shop.qlim) return "目前排队的人比较多，请稍后几分钟再试，或直接到摊位点餐。";
@@ -2028,6 +2043,50 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     el.textContent = msg || "";
     el.hidden = !msg;
   }
+  /* 真实连线状态：断网、连不上服务器、还有几笔没送出去。
+     以前只要打开过就一直显示「已连线」；断网时点餐的人以为单子送出去了，出餐的人以为没有单。 */
+  var netSynced = false, netTried = false, netPend = 0, netPendAt = 0, netOld = false;
+  function netKnown() { return !!fdbOne && !!db; }
+  function netDown() { return netKnown() && (navigator.onLine === false || (netTried && !netSynced)); }
+  function netSlow() { return netPend > 0 && Date.now() - netPendAt > 4000; }
+  function netTrack(p) {
+    netPend += 1; if (netPend === 1) netPendAt = Date.now();
+    var fin = function () { netPend = Math.max(0, netPend - 1); if (netPend) netPendAt = Date.now(); connUi(); };
+    p.then(fin, fin); connUi(); setTimeout(connUi, 4200);
+    return p;
+  }
+  function netLabel() {
+    if (netDown()) return ["bad", netPend ? "离线 · " + netPend + " 笔还没送出" : netOld ? "离线 · 有单还没送出" : "离线"];
+    if (netKnown() && !netSynced) return ["wait", "连线中…"];
+    if (netSlow()) return ["wait", "传送中…"];
+    return ["ok", "已连线"];
+  }
+  function connUi() {
+    if (!ready || !db) return;
+    if (currentView === "order") {
+      if (!remoteDown() && canWrite !== false) { var a = netLabel(); setConn("order", a[0], a[1]); }
+      var offMsg = netPend ? "网络断了：点好的单先存在这台，出餐端还看不到（" + netPend + " 笔等待送出）。请先口头告诉出餐的人，连上网络后会自动送出。" : "网络断了：现在点的单会先存在这台，出餐端看不到。请检查 WiFi 或热点。";
+      setBanner("order", writeNotice() || (netDown() ? offMsg : ""));
+    }
+    if (currentView === "cust" && sheetView === "done" && lastOrder && !$("#sheet").hidden) renderSheet();
+    if (currentView === "kitchen" && kitchenStarted && netKnown()) {
+      var b = netLabel(); setConn("kitchen", b[0], b[1]);
+      setBanner("kitchen", writeNotice() || (netDown() ? "网络断了：新的单进不来，画面可能不是最新。请检查 WiFi 或热点，并问一下点餐的人。" : ""));
+    }
+  }
+  /* 用店家设定这一份资料当「心跳」：它的快照会告诉我们现在的资料是不是刚从服务器来的。 */
+  function netWatch(fdb, pre) {
+    setTimeout(function () { netTried = true; connUi(); }, 10000);
+    try {
+      fdb.doc(pre + "config/shop").onSnapshot({ includeMetadataChanges: true }, function (s) {
+        netSynced = !s.metadata.fromCache; if (netSynced) netTried = true;
+        connUi();
+      }, function () {});
+      if (fdb.waitForPendingWrites) { netOld = true; var d = function () { netOld = false; connUi(); }; fdb.waitForPendingWrites().then(d, d); }
+    } catch (e) {}
+    window.addEventListener("online", connUi);
+    window.addEventListener("offline", connUi);
+  }
   function writeNotice() {
     if (!ready) return "";
     if (!db) return "没有连上订单资料。请检查网络（或 WiFi 连线），稍等一下再试。";
@@ -2109,7 +2168,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       (tl !== null ? '<span class="t-left">剩 ' + tl + " " + esc(it.unit) + "</span>" : "") +
       '<span class="t-state">' + (s ? "已售完" : "点我选择") + "</span></button>";
   }
+  /* 真正的菜单还没读到之前，不要先摆出预设的小笼包菜单：
+     别家店的客人会点到不存在的品项，菜单一载入，点好的东西就不见了。 */
+  var menuKnown = false;
+  function menuLoaded() { if (menuKnown) return; menuKnown = true; renderMenuTiles(); }
   function renderMenuTiles() {
+    if (!menuKnown && ready && !db) menuKnown = true;
+    if (!menuKnown) {
+      ["#menu-main", "#menu-drink", "#cust-main", "#cust-drink"].forEach(function (q, i) { var e = $(q); if (e) e.innerHTML = i % 2 ? "" : '<p class="empty-s">菜单载入中…</p>'; });
+      return;
+    }
     ["main", "drink"].forEach(function (grp) {
       var list = MENU.filter(function (it) { return it.group === grp; });
       var html = list.length ? list.map(tileHTML).join("") : '<p class="empty-s">这个分类目前没有品项。</p>';
@@ -2205,8 +2273,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!db) setConn("order", "bad", "未连线");
     else if (remoteDown()) setConn("order", "bad", "未连上主机");
     else if (canWrite === false) setConn("order", "bad", "只能查看");
-    else setConn("order", "ok", "已连线");
-    setBanner("order", writeNotice());
+    else { var nl = netLabel(); setConn("order", nl[0], nl[1]); }
+    setBanner("order", writeNotice()); connUi();
     var send = $("#send");
     if (send) send.disabled = !!writeNotice() || sending;
     renderCollect();
@@ -2363,7 +2431,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       title.textContent = "已收到点单";
       var cur = todayOrders.filter(function (x) { return x.id === lastOrder.id; })[0];
       var st = cur ? orderState(cur) : ["制作中", ""];
-      body.innerHTML = '<div class="done-box"><p class="done-label">取餐号码</p><p class="done-no">' + pad(lastOrder.shown || lastOrder.no) + '</p><p class="cm-st ' + st[1] + '" style="display:inline-block">' + st[0] + "</p></div>" +
+      body.innerHTML = '<div class="done-box"><p class="done-label">取餐号码</p><p class="done-no">' + pad(lastOrder.shown || lastOrder.no) + '</p>' + movedHTML() + custNetHTML() + '<p class="cm-st ' + st[1] + '" style="display:inline-block">' + st[0] + "</p></div>" +
         '<ul class="lines">' + lastOrder.lines.map(function (l) {
           return '<li class="line"><div class="line-main"><div class="line-name">' + esc(l.name) + " × " + l.qty + " " + esc(l.unit) + '</div><div class="line-opts">' + l.opts.map(function (v) { return esc(pillText(v)); }).join(" · ") + '</div></div><span class="line-price">' + fm(l.qty * l.price) + "</span></li>";
         }).join("") + "</ul>" +
@@ -2374,7 +2442,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     if (sheetView === "done" && lastOrder) {
       title.textContent = lastOrder.edited ? "订单已更新" : "订单已送出";
-      body.innerHTML = '<div class="done-box"><p class="done-label">取餐号码</p><p class="done-no">' + pad(lastOrder.shown || lastOrder.no) + "</p></div>" +
+      body.innerHTML = '<div class="done-box"><p class="done-label">取餐号码</p><p class="done-no">' + pad(lastOrder.shown || lastOrder.no) + "</p>" + movedHTML() + "</div>" +
         '<ul class="lines">' + lastOrder.lines.map(function (l) {
           return '<li class="line"><div class="line-main"><div class="line-name">' + esc(l.name) + " × " + l.qty + " " + esc(l.unit) + '</div><div class="line-opts">' + l.opts.map(function (v) { return esc(pillText(v)); }).join(" · ") + '</div></div><span class="line-price">' + fm(l.qty * l.price) + "</span></li>";
         }).join("") + "</ul>" +
@@ -2408,6 +2476,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       '<button type="button" id="send" class="send" data-act="send"' + (notice || sending ? " disabled" : "") + ">" +
       (sending ? (editingId ? "更新中…" : "送出中…") : (editingId ? "更新订单 #" + pad(editingNo) : "送出订单")) + "</button></div>";
   }
+  function custNetHTML() {
+    if (!isCust() || !netPend || !(netDown() || netSlow())) return "";
+    return '<p class="err">网络不稳，这张单还没送到店家。请先不要关掉这个画面；如果一直没好，请直接告诉店员。</p>';
+  }
+  function movedHTML() { return lastOrder && lastOrder.moved ? '<p class="done-moved">号码已更新，请以这个号码为准</p>' : ""; }
   function doneEtaHTML() {
     if (!lastOrder || lastOrder.edited) return "";
     var cur = todayOrders.filter(function (x) { return x.id === lastOrder.id; })[0];
@@ -2431,31 +2504,48 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   /* ---------- 送单、修改、取消 ---------- */
   function localMaxNo() { var m = 0; todayOrders.forEach(function (o) { if (Number(o.no) > m) m = Number(o.no); }); return m; }
-  /* 断网时先用本机已知的最大序号接着编，连上后自动同步。 */
-  async function nextNumber() {
-    if (fdbOne && navigator.onLine === false) return localMaxNo() + 1;
-    if (!fdbOne) return nextNumberOnline();
-    try {
-      return await new Promise(function (res, rej) {
-        var t = setTimeout(function () { rej(new Error("slow")); }, 6000);
-        nextNumberOnline().then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
-      });
-    } catch (e) {
-      if (e && e.message === "busy") throw e;
-      return localMaxNo() + 1;
+  /* 断网时先用本机已知的最大序号接着编，连上后自动同步。
+     回传 { no: 流水号, shown: 取餐号 }。取餐号和流水号在同一次交易里登记（meta/s-<号码>，保留 45 秒），
+     两个人同一秒送单也不会拿到一样的号码。 */
+  async function nextNumber(want) {
+    var off = function () { return { no: localMaxNo() + 1, shown: want[0] || 0 }; };
+    if (fdbOne && navigator.onLine === false) return off();
+    if (!fdbOne) return nextNumberOnline(want);
+    /* 很多人同时取号时，交易可能要重试几次；6 秒内都没成功才退回本机编号。 */
+    var end = Date.now() + 6000, tries = 0, last = null;
+    while (Date.now() < end && tries < 5) {
+      tries += 1;
+      try {
+        return await new Promise(function (res, rej) {
+          var t = setTimeout(function () { rej(new Error("slow")); }, Math.max(800, end - Date.now()));
+          nextNumberOnline(want).then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+        });
+      } catch (e) {
+        last = e;
+        if (navigator.onLine === false || (e && e.message === "slow")) break;
+        await sleep(120 + Math.random() * 400);
+        want = shownList();
+      }
     }
+    if (last && last.message === "busy") throw last;
+    return off();
   }
-  async function nextNumberOnline() {
-    if (db.nextNo) return db.nextNo("meta/counter-" + dayKey(), localMaxNo());
+  async function nextNumberOnline(want) {
+    if (db.nextNo) return db.nextNo("meta/counter-" + dayKey(), localMaxNo(), want);
     var ref = db.doc("meta/counter-" + dayKey());
     for (var i = 0; i < 8; i++) {
       var r = await ref.acquire({ holder: holderId, ttlMs: 1000 });
       if (r.acquired) {
         var snap = await ref.get();
         var cur = snap.exists ? Number(snap.data().n) || 0 : 0;
-        var n = Math.max(cur, localMaxNo()) + 1;
+        var n = Math.max(cur, localMaxNo()) + 1, sh = want[0] || 0;
+        for (var w = 0; w < want.length; w++) {
+          var hs = await db.doc("meta/s-" + want[w]).get(), hd = hs.exists ? hs.data() : null;
+          if (!hd || !(hd.lockUntil > Date.now())) { sh = want[w]; break; }
+        }
+        if (sh) await db.doc("meta/s-" + sh).set({ n: n, lockHolder: holderId, lockUntil: Date.now() + SHOWN_HOLD });
         await ref.set({ n: n });
-        return n;
+        return { no: n, shown: sh };
       }
       await sleep(400);
     }
@@ -2479,6 +2569,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (sending || !cart.length || !db || writeNotice()) return;
     var cu = isCust();
     if (cu && !acceptOpen()) { sendError = acceptMsg(); renderSheet(); return; }
+    if (cu && cart.length > 20) { sendError = "一张单最多 20 种品项，请先送出一部分，其他的再点一张。"; renderSheet(); return; }
+    /* 客人的单一定要真的送到店家：手机没网络时直接说清楚，不给假的取餐号码。 */
+    if (cu && netKnown() && navigator.onLine === false) { sendError = "手机现在没有网络，点单送不出去。请连上网络再按一次，或直接跟店员点餐。"; renderSheet(); return; }
     if (cu && !custTable && !editingId) { var qb = queueBlock(); if (qb) { sendError = qb; renderSheet(); return; } }
     var overMsg = stockOver();
     if (overMsg) { sendError = overMsg; renderSheet(); return; }
@@ -2514,7 +2607,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         editingId = null; editingNo = 0;
       } else {
         /* 先让客人看到取餐号码，订单在背景存档：取号、写入不再让人干等。存档失败时会把单子放回购物车。 */
-        var shownNo = pickShown();
+        var wantNo = shownList(), shownNo = wantNo[0] || 0;
         var id = "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         var createdAt = Date.now();
         var backup = { cart: cart, cutlery: cutlery, bag: bag, dine: dine, dlvPlat: dlvPlat, dlvNo: dlvNo, pickupMode: pickupMode, pickupCustom: pickupCustom, pickupKeep: pickupKeep, phoneTail: phoneTail, rush: rush };
@@ -2525,7 +2618,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (cu) { myIds.push(id); saveMyIds(); renderCustMine(); }
         saveChain = saveChain.then(async function () {
           try {
-            var no = await nextNumber();
+            var got = await nextNumber(wantNo), no = got.no;
+            if (got.shown && got.shown !== shownNo) {
+              /* 刚好有人同一时间送单，先显示的号码被用掉了：换下一个，并清楚告诉客人。 */
+              shownNo = got.shown;
+              if (lastOrder && lastOrder.id === id) { lastOrder.shown = shownNo; lastOrder.moved = true; if (sheetView === "done") renderSheet(); }
+              else showToast("取餐号码改成 " + pad(shownNo) + "，请以这个号码为准。", false, true, 9000);
+            }
             await db.doc("orders/" + id).set(Object.assign({ no: no, shown: shownNo, day: dayKey(), createdAt: createdAt, status: "pending", total: orderTotal, cutlery: cutNow, bag: bagNow, dine: dineNow, pickupAt: pickupAt, phoneTail: tail, rush: rushNow, lines: lines }, dl.dlvPlat ? dl : {}, authUid ? { uid: authUid } : {}, cu ? { dine: tableNow ? "内用" : "外带", cutlery: "要餐具", bag: tableNow ? "不要塑胶袋" : "要塑胶袋", table: tableNow || 0, src: tableNow ? "customer" : "queue" } : {}));
             if (lastOrder && lastOrder.id === id) { lastOrder.no = no; if (!shownNo && sheetView === "done") renderSheet(); }
           } catch (e2) {
@@ -2620,15 +2719,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function startShared() {
     if (sharedStarted || !ready || !db) return;
     sharedStarted = true;
+    setTimeout(menuLoaded, netKnown() ? 12000 : 4000);
     db.doc("config/menu").onSnapshot(function (snap) {
-      if (!snap.exists) return;
+      /* 本机没有资料、又还没连上服务器时，「没有菜单」不算数，等服务器回答。 */
+      if (!snap.exists) { if (!(snap.metadata && snap.metadata.fromCache)) menuLoaded(); return; }
       var x = snap.data();
-      if (!x || !Array.isArray(x.items)) return;
-      var clean = sanitizeItems(x.items);
-      if (!clean.length) return;
+      var clean = x && Array.isArray(x.items) ? sanitizeItems(x.items) : [];
+      if (!clean.length) { menuLoaded(); return; }
+      menuKnown = true;
       applyMenu(clean);
       if (!edDirty) loadEditorFromMenu();
-    }, function () {});
+    }, function () { menuLoaded(); });
     db.doc("config/shop").onSnapshot(function (snap) {
       applyShop(snap.exists ? snap.data() : null);
     }, function () {});
@@ -2780,14 +2881,38 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     } catch (e) {}
   }
+  var soundWant = false;
+  try { soundWant = localStorage.getItem("xlb-sound") === "1"; } catch (e) {}
+  function soundLabels() {
+    var st = soundOn ? "开" : soundWant ? "点一下启用" : "关";
+    $("#sound").textContent = "新单提示音：" + st;
+    $("#sound-order").textContent = "出餐提醒音：" + st;
+    var need = soundWant && !soundOn;
+    $("#sound").classList.toggle("need", need); $("#sound-order").classList.toggle("need", need);
+  }
+  /* 手机规定要先碰一下画面才能出声：上次有开提示音的话，换日重新整理后，第一次碰画面就自动恢复。 */
+  function soundResume(e) {
+    if (!soundWant || soundOn) return;
+    var t = e && e.target && e.target.closest ? e.target.closest('[data-act="sound"]') : null;
+    if (t) return;
+    try {
+      if (!audio) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audio = new AC(); }
+      if (audio && audio.state === "suspended") audio.resume();
+      soundOn = !!audio;
+    } catch (e2) {}
+    soundLabels();
+  }
+  document.addEventListener("click", soundResume, true);
+  document.addEventListener("touchend", soundResume, true);
   function toggleSound() {
     try {
       if (!audio) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audio = new AC(); }
       if (audio && audio.state === "suspended") audio.resume();
     } catch (e) {}
     soundOn = !soundOn && !!audio;
-    $("#sound").textContent = "新单提示音：" + (soundOn ? "开" : "关");
-    $("#sound-order").textContent = "出餐提醒音：" + (soundOn ? "开" : "关");
+    soundWant = soundOn;
+    try { localStorage.setItem("xlb-sound", soundWant ? "1" : "0"); } catch (e) {}
+    soundLabels();
     if (soundOn) beep();
   }
   /* 换日（凌晨 4 点）自动重置：把前一个营业日还没做完的单自动标记为已出餐（保留在统计里）。 */
@@ -2844,7 +2969,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!snap.metadata.fromCache) {
         clearTimeout(loadTimer);
         kitchenLoaded = true;
-        setConn("kitchen", "ok", "已连线");
+        if (netKnown()) { netSynced = true; netTried = true; connUi(); } else setConn("kitchen", "ok", "已连线");
       }
       var isNew = !wasFirst && snap.docChanges().some(function (c) { return c.type === "added"; });
       if (!wasFirst) {
@@ -2860,7 +2985,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }, function () {
       clearTimeout(loadTimer);
       setConn("kitchen", "bad", "连线中断，请重新打开页面");
-    });
+    }, { meta: true });
   }
   async function markDone(id, p) {
     var o0 = orders.filter(function (x) { return x.id === id; })[0];
@@ -3105,10 +3230,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var days = Object.assign({}, cache);
     var todo = keys.filter(function (k) { return !days[k] || k === today; });
     try {
-      for (var i = 0; i < todo.length; i++) {
-        var k = todo[i];
-        status.textContent = "读取中… " + (i + 1) + " / " + todo.length;
+      var got = 0;
+      var readDay = async function (k) {
         var snap = await db.collection("orders").where("day", "==", k).get();
+        got += 1; if (token === adminToken) status.textContent = "读取中… " + got + " / " + todo.length;
         days[k] = snap.docs.map(function (d) {
           var x = d.data();
           return {
@@ -3118,6 +3243,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             lines: normLines(x.lines)
           };
         });
+      };
+      for (var i = 0; i < todo.length; i += 6) {
+        await Promise.all(todo.slice(i, i + 6).map(readDay));
         if (token !== adminToken) return;
       }
       adminData = { days: days, at: Date.now() };
@@ -3566,7 +3694,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       ? '<p class="ask">确定要重置今天吗？</p><div class="ord-actions"><button type="button" class="btn-sm btn-danger" data-act="reset-yes">确定重置</button><button type="button" class="btn-sm" data-act="reset-no">先不要</button></div>'
       : '<div class="ord-actions"><button type="button" class="btn-sm btn-danger" data-act="reset-ask">重置今天</button></div>';
     box.innerHTML = info + act + (resetMsg ? '<p class="note">' + esc(resetMsg) + "</p>" : "");
-    renderResetAll();
+    renderResetAll(); renderKill();
   }
   function renderResetAll() {
     var box = $("#rall-box");
@@ -3583,6 +3711,49 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         '<div class="ord-actions"><button type="button" class="btn-sm btn-danger" data-act="rall-ask">重置所有资料</button></div>';
     }
     box.innerHTML = info + body + (rallMsg ? '<p class="' + (/不对|没有连上|失败/.test(rallMsg) ? "err" : "note") + '">' + esc(rallMsg) + "</p>" : "");
+  }
+  /* 删除整家店：菜单、设定、订单、员工名单、店家代码全部永久删除。只有老板装置能做，要再输入一次店家代码。 */
+  var killIn = "", killAsk = false, killBusy = false, killMsg = "";
+  function renderKill() {
+    var card = $("#kill-card"); if (!card) return;
+    card.hidden = !(ownerMode() && ownerIs);
+    if (card.hidden) return;
+    var box = $("#kill-box");
+    if (killBusy) { box.innerHTML = "<p>" + esc(killMsg) + "</p>"; return; }
+    box.innerHTML = "<p>会<b>永久删除</b>这家店的菜单、设定、所有订单、员工装置名单和店家代码，员工的手机会立刻退出。<b>删除后无法还原。</b>如果有订阅，请另外到手机的「设置 → 你的名字 → 订阅」取消，删除店家不会自动停止扣款。</p>" +
+      (killAsk
+        ? '<p class="ask">最后确认：真的要永久删除「' + esc(shop.name || storeId) + '」吗？</p><div class="ord-actions"><button type="button" class="btn-sm btn-danger" data-act="kill-yes">确定永久删除</button><button type="button" class="btn-sm" data-act="kill-no">先不要</button></div>'
+        : '<label class="fld"><span>输入店家代码的前 8 码确认（' + esc(storeId) + '）</span><input class="inp" id="kill-in" type="text" autocapitalize="characters" autocomplete="off" maxlength="15" value="' + esc(killIn) + '"></label><div class="ord-actions"><button type="button" class="btn-sm btn-danger" data-act="kill-ask">删除这家店</button></div>') +
+      (killMsg ? '<p class="err">' + esc(killMsg) + "</p>" : "");
+  }
+  async function killStore() {
+    if (killBusy || !ownerMode() || !ownerIs) return;
+    var f = getFdb(), pre = ownerPre(), n = 0;
+    killBusy = true; killAsk = false; killMsg = "正在删除…"; renderKill();
+    var wipe = async function (col, keep) {
+      for (var g = 0; g < 500; g++) {
+        var q = await withTimeout(f.collection(pre + col).limit(300).get({ source: "server" }), 20000);
+        var ds = q.docs.filter(function (d) { return d.id !== keep; });
+        if (!ds.length) return;
+        var b = f.batch(); ds.forEach(function (d) { b.delete(d.ref); });
+        await withTimeout(b.commit(), 20000);
+        n += ds.length; killMsg = "正在删除…已删除 " + n + " 笔"; renderKill();
+      }
+    };
+    try {
+      /* 先删员工名单，别的手机才不会一边删一边又写回来；自己的老板登记留到最后，前面每一步都要靠它授权。 */
+      await wipe("staff", authUid); await wipe("orders"); await wipe("soldout"); await wipe("meta"); await wipe("config"); await wipe("secret"); await wipe("owners", authUid);
+      if (devUnsub) { try { devUnsub(); } catch (e) {} devUnsub = null; }
+      if (ownersUnsub) { try { ownersUnsub(); } catch (e) {} ownersUnsub = null; }
+      await withTimeout(f.doc(pre + "staff/" + authUid).delete(), 20000);
+      await withTimeout(f.doc(pre + "owners/" + authUid).delete(), 20000);
+      try { ["xlb-store", "xlb-key", "xlbShopOK"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+      try { await f.terminate(); await f.clearPersistence(); } catch (e) {}
+      alert(K("这家店已经永久删除。", "This store has been permanently deleted."));
+      location.hash = "#"; location.reload();
+    } catch (e) {
+      killBusy = false; killMsg = "删到一半中断了（已删除 " + n + " 笔）。请检查网络，再按一次把剩下的删完。"; renderKill();
+    }
   }
   async function resetAll() {
     var notice = writeNotice();
@@ -4169,7 +4340,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (cm) custTable = Number(cm[1] || 0);
     currentView = cm ? "cust" : h === "qr" ? "qr" : h === "board" ? "board" : h === "order" ? "order" : h === "kitchen" ? "kitchen" : h === "admin" ? "admin" : h === "net" ? "net" : "home";
     document.body.classList.toggle("is-cust", !!cm);
-    if (currentView !== "admin") { adminUnlocked = false; resetAsk = false; edDelAsk = -1; rallAsk = false; rallInput = ""; rallMsg = ""; }
+    if (currentView !== "admin") { adminUnlocked = false; killAsk = false; killIn = ""; killMsg = ""; resetAsk = false; edDelAsk = -1; rallAsk = false; rallInput = ""; rallMsg = ""; }
     $("#v-home").hidden = currentView !== "home";
     $("#v-order").hidden = currentView !== "order";
     $("#v-kitchen").hidden = currentView !== "kitchen";
@@ -4407,6 +4578,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       rallAsk = false; rallMsg = ""; renderResetAll();
     } else if (act === "rall-yes") {
       resetAll();
+    } else if (act === "kill-ask") {
+      var ki = $("#kill-in"); killIn = ki ? ki.value : killIn;
+      if (killIn.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) !== storeId) killMsg = "店家代码不对，请看上面括号里的 8 码。";
+      else { killAsk = true; killMsg = ""; }
+      renderKill();
+    } else if (act === "kill-no") {
+      killAsk = false; killMsg = ""; renderKill();
+    } else if (act === "kill-yes") {
+      killStore();
     } else if (act === "pw-save") {
       saveAdminPw();
     } else if (act === "reset-ask") {
@@ -4459,6 +4639,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var t = e.target;
     if (t && t.id === "pk-note") { if (pick) pick.note = t.value; return; }
     if (t && t.id === "rall-pw") { rallInput = t.value; return; }
+    if (t && t.id === "kill-in") { killIn = t.value; return; }
     var f = t && t.getAttribute ? t.getAttribute("data-f") : null;
     if (!f) return;
     var card = t.closest(".ed");
@@ -4602,6 +4783,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }).then(function (r) {
       if (r === "need-key") { gateNeedKey(); return; }
       try { db = makeDb(fdb0, storeId ? "stores/" + storeId + "/" : ""); canWrite = true; } catch (e) { db = null; }
+      if (db) netWatch(fdb0, storeId ? "stores/" + storeId + "/" : "");
       finishInit();
       var sc = $("#store-code"); if (sc) sc.textContent = fullCode();
       if (db) devStart(fdb0);
@@ -4889,16 +5071,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         where: function (f, op, v) { return queryOf(q.where(f, op, v)); },
         limit: function (n) { return queryOf(q.limit(n)); },
         get: function () { return q.get().then(listOf); },
-        onSnapshot: function (ok, err) { return q.onSnapshot(function (s) { ok(listOf(s)); }, err); }
+        /* opt.meta：连「只有连线状态改变」也通知（资料没变、但确认是最新的）。 */
+        onSnapshot: function (ok, err, opt) { var f = function (s) { ok(listOf(s)); }; return opt && opt.meta ? q.onSnapshot({ includeMetadataChanges: true }, f, err) : q.onSnapshot(f, err); }
       };
     }
     function docOf(path) {
       var ref = fdb.doc(pre + path);
       return {
         get: function () { return ref.get().then(snapOf); },
-        set: function (v) { return softWait(ref.set(v)); },
-        update: function (v) { return softWait(ref.update(v)); },
-        delete: function () { return softWait(ref.delete()); },
+        set: function (v) { return softWait(netTrack(ref.set(v))); },
+        update: function (v) { return softWait(netTrack(ref.update(v))); },
+        delete: function () { return softWait(netTrack(ref.delete())); },
         onSnapshot: function (ok, err) { return ref.onSnapshot(function (s) { ok(snapOf(s)); }, err); },
         acquire: function (opt) {
           var now = Date.now();
@@ -4917,15 +5100,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     return {
       doc: docOf,
-      nextNo: function (path, floor) {
+      nextNo: function (path, floor, want) {
         var ref = fdb.doc(pre + path);
-        return fdb.runTransaction(function (tx) {
-          return tx.get(ref).then(function (s) {
-            var cur = s.exists ? Number(s.data().n) || 0 : 0;
-            var n = Math.max(cur, floor || 0) + 1;
-            tx.set(ref, { n: n });
-            return n;
-          });
+        want = want || [];
+        return fdb.runTransaction(async function (tx) {
+          var s = await tx.get(ref);
+          var cur = s.exists ? Number(s.data().n) || 0 : 0;
+          var n = Math.max(cur, floor || 0) + 1, sh = want[0] || 0, now = Date.now();
+          for (var i = 0; i < want.length; i++) {
+            var h = await tx.get(fdb.doc(pre + "meta/s-" + want[i])), d = h.exists ? h.data() : null;
+            if (!d || !(d.lockUntil > now)) { sh = want[i]; break; }
+          }
+          tx.set(ref, { n: n });
+          if (sh) tx.set(fdb.doc(pre + "meta/s-" + sh), { n: n, lockHolder: holderId, lockUntil: now + SHOWN_HOLD });
+          return { no: n, shown: sh };
         });
       },
       collection: function (path) {
@@ -5688,6 +5876,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   renderKitchen();
   renderPass();
   curDay = dayKey();
+  soundLabels();
   route();
   setInterval(function () {
     updateWaits(); renderBoard(); updateAcceptUi(); if (isCust()) renderCustHead();
@@ -5976,9 +6165,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     ["台湾啤酒", "Taiwan Beer", "台湾ビール", "대만 맥주", "بيرة تايوان", "בירה טייוואנית", "Bir Taiwan", "Bia Đài Loan", "เบียร์ไต้หวัน", "Taiwan Beer"],
     ["汽水", "Soda", "ソーダ", "탄산음료", "صودا", "סודה", "Soda", "Nước ngọt có ga", "น้ำอัดลม", "Soda"]
   ];
-var TW_CHARS = "职离灵验领杂顺凑证谁笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙";
-  var TW_TO = "職離靈驗領雜順湊證誰筆紀帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍";
-  var TW_PHRASES = {"干锅": "乾鍋", "每台手机都要能上网": "每台手機都要能上網", "分钟": "分鐘", "制作": "製作", "這台是主機": "這台是主機", "新增一台设备": "新增一台設備", "传统饭团": "傳統飯糰", "每台手機都要能上網": "每台手機都要能上網", "每台手机都能上网时使用": "每台手機都能上網時使用", "打印": "列印", "而且兩台手機連在同一個": "而且兩台手機連在同一個", "请确认两台设备在同一个": "請確認兩台設備在同一個", "面条": "麵條", "这台是主机": "這台是主機", "每台手機都能上網時使用": "每台手機都能上網時使用", "台湾": "台灣", "屋台": "屋台", "这台手机好像没有连上": "這台手機好像沒有連上", "尽量在": "儘量在", "汤面": "湯麵", "看到重复出现的备注": "看到重複出現的備註", "面筋": "麵筋", "这台手机要做什么": "這台手機要做什麼", "面包": "麵包", "这台设备要退出这家店吗": "這台設備要退出這家店嗎", "吐司炒面小吃店模板": "吐司炒麵小吃店模板", "刀削面": "刀削麵", "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "备注": "備註", "新增一台员工手机时": "新增一台員工手機時", "一台主机存资料": "一台主機存資料", "担仔面": "擔仔麵", "会用备份取代这台主机目前所有资料": "會用備份取代這台主機目前所有資料", "制作中": "製作中", "请长按文字手动复制": "請長按文字手動複製", "炒面": "炒麵", "这台加入主机": "這台加入主機", "牛肉面": "牛肉麵", "素饭团": "素飯糰", "饭团店模板": "飯糰店模板", "肉松蛋": "肉鬆蛋", "拌面": "拌麵", "与专业丝两个为丽么乌乐习于从价会传体余储关养内写冲决况凉减击刚删别动势区单卖占卤参双变台叶号后吗启咸响团围图圆块备复够头夹妈实宫宽对层屉岚带帮干并库应开弃张弹当录态总惯扬择换摊数断无时显机权条来柠标栏样检残汉汤没浅浆浓温湾炖点炼烧烫热状独猪现电画盐盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶范萝营萨葱虾补装见计订认让议记设词试话该语请诺读调负贡责败账货购贴资趋车转轻载辑输过还这进连选酱里钟钮钱铁销锁锅闭间阅阳际隐页项顿预颗额风饭饮饺饼马鱼鱿鲔鲜鸡麦麺黄龙": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "或把代码复制给主机": "或把代碼複製給主機", "其中一台当": "其中一台當", "台設備": "台設備", "请稍后几分钟再试": "請稍後幾分鐘再試", "或把下面的代码复制给对方": "或把下面的代碼複製給對方", "牛肉炒面": "牛肉炒麵", "資料只存在這台主機的瀏覽器裡": "資料只存在這台主機的瀏覽器裡", "一台主機存資料": "一台主機存資料", "台湾啤酒": "台灣啤酒", "肉松": "肉鬆", "整间店只要一台": "整間店只要一台", "但每台設備都要掃碼配對": "但每台設備都要掃碼配對", "请让这台手机一直开着": "請讓這台手機一直開著", "這台手機的角色": "這台手機的角色", "码或复制贴上": "碼或複製貼上", "面粉": "麵粉", "這台當主機": "這台當主機", "清炖牛肉面": "清燉牛肉麵", "这台手机的角色": "這台手機的角色", "这台设备的角色": "這台設備的角色", "第一次在這台手機打開時需要輸入一次": "第一次在這台手機打開時需要輸入一次", "其中一台當": "其中一台當", "這台手機好像沒有連上": "這台手機好像沒有連上", "台": "台", "麻酱面": "麻醬麵", "整間店只要一台": "整間店只要一台", "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "这台设备透过浏览器连到店里的主机": "這台設備透過瀏覽器連到店裡的主機", "分钟订单数直条图": "分鐘訂單數直條圖", "一并把目前菜单的价格依汇率换算": "一併把目前菜單的價格依匯率換算", "每台手机自己记住": "每台手機自己記住", "凉面": "涼麵", "榨菜肉丝面": "榨菜肉絲麵", "但每台设备都要扫码配对": "但每台設備都要掃碼配對", "这台设备退出这家店": "這台設備退出這家店", "會用備份取代這台主機目前所有資料": "會用備份取代這台主機目前所有資料", "台灣": "台灣", "这台当主机": "這台當主機", "這台手機要做什麼": "這台手機要做什麼", "這台設備透過瀏覽器連到店裡的主機": "這台設備透過瀏覽器連到店裡的主機", "請確認兩台設備在同一個": "請確認兩台設備在同一個", "這台手機的": "這台手機的", "复制": "複製", "肉松蛋饭团": "肉鬆蛋飯糰", "与专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻层屉届岚币带帮干并库应开弃张弹归当录态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检欢残汇汉汤没浅浆浏浓温湾炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见览计订认让议讯记许设识词试话该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭间阅阳际隐页项须顿预颗额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "请改用复制贴上": "請改用複製貼上", "新增一台設備": "新增一台設備", "阳春面": "陽春麵", "意大利面": "義大利麵", "萝卜糕": "蘿蔔糕", "請讓這台手機一直開著": "請讓這台手機一直開著", "烧肉蛋饭团": "燒肉蛋飯糰", "而且两台手机连在同一个": "而且兩台手機連在同一個", "复制回应码": "複製回應碼", "更改后这台设备会重新载入": "更改後這台設備會重新載入", "分钟后": "分鐘後", "各组合并计算": "各組合併計算", "台灣啤酒": "台灣啤酒", "乌龙面": "烏龍麵", "特制备注": "特製備註", "這台加入主機": "這台加入主機", "台设备": "台設備", "每台手機自己記住": "每台手機自己記住", "這台設備的角色": "這台設備的角色", "更改後這台設備會重新載入": "更改後這台設備會重新載入", "豆干": "豆乾", "订单上的付款字段": "訂單上的付款欄位", "牛肉面店模板": "牛肉麵店模板", "红烧牛肉面": "紅燒牛肉麵", "这台手机的": "這台手機的", "已复制": "已複製", "海鲜炒面": "海鮮炒麵", "张制作中": "張製作中", "面茶红茶拿铁": "麵茶紅茶拿鐵", "第一次在这台手机打开时需要输入一次": "第一次在這台手機打開時需要輸入一次", "饭团": "飯糰", "包含还在制作中的": "包含還在製作中的", "复制邀请码": "複製邀請碼", "资料只存在这台主机的浏览器里": "資料只存在這台主機的瀏覽器裡", "干面": "乾麵"};
+var TW_CHARS = "职离灵验领杂顺凑证谁笔纪帐说阶费旧练训执报笋轮针边飞与丑专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻尽层屉届岚币带帮干并库应开弃张弹归当录径态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检樱欢残汇汉汤没浅浆浏浓温湾满炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见规视览计订认让议讯记许设识诉词试话询该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭问间阅队阳际随隐页项须顿预颗题额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙宝蚕访挡俩驻键声据谢辅听导暂脚";
+  var TW_TO = "職離靈驗領雜順湊證誰筆紀帳說階費舊練訓執報筍輪針邊飛與醜專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋盡層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄徑態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢櫻歡殘匯漢湯沒淺漿瀏濃溫灣滿燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見規視覽計訂認讓議訊記許設識訴詞試話詢該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉問間閱隊陽際隨隱頁項須頓預顆題額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍寶蠶訪擋倆駐鍵聲據謝輔聽導暫腳";
+  var TW_PHRASES = {"干锅": "乾鍋", "每台手机都要能上网": "每台手機都要能上網", "分钟": "分鐘", "制作": "製作", "這台是主機": "這台是主機", "新增一台设备": "新增一台設備", "传统饭团": "傳統飯糰", "每台手機都要能上網": "每台手機都要能上網", "每台手机都能上网时使用": "每台手機都能上網時使用", "打印": "列印", "而且兩台手機連在同一個": "而且兩台手機連在同一個", "请确认两台设备在同一个": "請確認兩台設備在同一個", "面条": "麵條", "这台是主机": "這台是主機", "每台手機都能上網時使用": "每台手機都能上網時使用", "台湾": "台灣", "屋台": "屋台", "这台手机好像没有连上": "這台手機好像沒有連上", "尽量在": "儘量在", "汤面": "湯麵", "看到重复出现的备注": "看到重複出現的備註", "面筋": "麵筋", "这台手机要做什么": "這台手機要做什麼", "面包": "麵包", "这台设备要退出这家店吗": "這台設備要退出這家店嗎", "吐司炒面小吃店模板": "吐司炒麵小吃店模板", "刀削面": "刀削麵", "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "备注": "備註", "新增一台员工手机时": "新增一台員工手機時", "一台主机存资料": "一台主機存資料", "担仔面": "擔仔麵", "会用备份取代这台主机目前所有资料": "會用備份取代這台主機目前所有資料", "制作中": "製作中", "请长按文字手动复制": "請長按文字手動複製", "炒面": "炒麵", "这台加入主机": "這台加入主機", "牛肉面": "牛肉麵", "素饭团": "素飯糰", "饭团店模板": "飯糰店模板", "肉松蛋": "肉鬆蛋", "拌面": "拌麵", "与专业丝两个为丽么乌乐习于从价会传体余储关养内写冲决况凉减击刚删别动势区单卖占卤参双变台叶号后吗启咸响团围图圆块备复够头夹妈实宫宽对层屉岚带帮干并库应开弃张弹当录态总惯扬择换摊数断无时显机权条来柠标栏样检残汉汤没浅浆浓温湾炖点炼烧烫热状独猪现电画盐盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶范萝营萨葱虾补装见计订认让议记设词试话该语请诺读调负贡责败账货购贴资趋车转轻载辑输过还这进连选酱里钟钮钱铁销锁锅闭间阅阳际隐页项顿预颗额风饭饮饺饼马鱼鱿鲔鲜鸡麦麺黄龙": "與專業絲兩個為麗麼烏樂習於從價會傳體餘儲關養內寫衝決況涼減擊剛刪別動勢區單賣佔滷參雙變台葉號後嗎啟鹹響團圍圖圓塊備復夠頭夾媽實宮寬對層屜嵐帶幫幹並庫應開棄張彈當錄態總慣揚擇換攤數斷無時顯機權條來檸標欄樣檢殘漢湯沒淺漿濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠範蘿營薩蔥蝦補裝見計訂認讓議記設詞試話該語請諾讀調負貢責敗帳貨購貼資趨車轉輕載輯輸過還這進連選醬裡鍾鈕錢鐵銷鎖鍋閉間閱陽際隱頁項頓預顆額風飯飲餃餅馬魚魷鮪鮮雞麥麵黃龍", "或把代码复制给主机": "或把代碼複製給主機", "其中一台当": "其中一台當", "台設備": "台設備", "请稍后几分钟再试": "請稍後幾分鐘再試", "或把下面的代码复制给对方": "或把下面的代碼複製給對方", "牛肉炒面": "牛肉炒麵", "資料只存在這台主機的瀏覽器裡": "資料只存在這台主機的瀏覽器裡", "一台主機存資料": "一台主機存資料", "台湾啤酒": "台灣啤酒", "肉松": "肉鬆", "整间店只要一台": "整間店只要一台", "但每台設備都要掃碼配對": "但每台設備都要掃碼配對", "请让这台手机一直开着": "請讓這台手機一直開著", "這台手機的角色": "這台手機的角色", "码或复制贴上": "碼或複製貼上", "面粉": "麵粉", "這台當主機": "這台當主機", "清炖牛肉面": "清燉牛肉麵", "这台手机的角色": "這台手機的角色", "这台设备的角色": "這台設備的角色", "第一次在這台手機打開時需要輸入一次": "第一次在這台手機打開時需要輸入一次", "其中一台當": "其中一台當", "這台手機好像沒有連上": "這台手機好像沒有連上", "台": "台", "麻酱面": "麻醬麵", "整間店只要一台": "整間店只要一台", "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "这台设备透过浏览器连到店里的主机": "這台設備透過瀏覽器連到店裡的主機", "分钟订单数直条图": "分鐘訂單數直條圖", "一并把目前菜单的价格依汇率换算": "一併把目前菜單的價格依匯率換算", "每台手机自己记住": "每台手機自己記住", "凉面": "涼麵", "榨菜肉丝面": "榨菜肉絲麵", "但每台设备都要扫码配对": "但每台設備都要掃碼配對", "这台设备退出这家店": "這台設備退出這家店", "會用備份取代這台主機目前所有資料": "會用備份取代這台主機目前所有資料", "台灣": "台灣", "这台当主机": "這台當主機", "這台手機要做什麼": "這台手機要做什麼", "這台設備透過瀏覽器連到店裡的主機": "這台設備透過瀏覽器連到店裡的主機", "請確認兩台設備在同一個": "請確認兩台設備在同一個", "這台手機的": "這台手機的", "复制": "複製", "肉松蛋饭团": "肉鬆蛋飯糰", "与专业丝两个为丽么乌乐习于产仅从们价会传体余储关养内写冲决况冻准凉减几击则刚删别动势区单卖占卤压厨参双发变台叶号后吗启员咸响团围图圆块处备复够头夹妈实宫宽对寻层屉届岚币带帮干并库应开弃张弹归当录态总惯扫扬担择换摊数断无时显机权条来柠标栏样档检欢残汇汉汤没浅浆浏浓温湾炖点炼烧烫热状独猪现电画盐盖盘着码确种积称稳笼简类红约级线组细经结给络统继续绵综绿编缩网肠胶脑范荞萝营萨葱虾补装见览计订认让议讯记许设识词试话该语误请诺读调负贡责败账货购贴资趋车转轻载较辑输过运还这进连选酱里钟钮钱铁销锁锅错长闭间阅阳际隐页项须顿预颗额风饭饮饺饼马骤鱼鱿鲔鲜鸡鸭麦麺黄龙": "與專業絲兩個為麗麼烏樂習於產僅從們價會傳體餘儲關養內寫衝決況凍準涼減幾擊則剛刪別動勢區單賣佔滷壓廚參雙發變台葉號後嗎啟員鹹響團圍圖圓塊處備復夠頭夾媽實宮寬對尋層屜屆嵐幣帶幫幹並庫應開棄張彈歸當錄態總慣掃揚擔擇換攤數斷無時顯機權條來檸標欄樣檔檢歡殘匯漢湯沒淺漿瀏濃溫灣燉點煉燒燙熱狀獨豬現電畫鹽蓋盤著碼確種積稱穩籠簡類紅約級線組細經結給絡統繼續綿綜綠編縮網腸膠腦範蕎蘿營薩蔥蝦補裝見覽計訂認讓議訊記許設識詞試話該語誤請諾讀調負貢責敗帳貨購貼資趨車轉輕載較輯輸過運還這進連選醬裡鍾鈕錢鐵銷鎖鍋錯長閉間閱陽際隱頁項須頓預顆額風飯飲餃餅馬驟魚魷鮪鮮雞鴨麥麵黃龍", "请改用复制贴上": "請改用複製貼上", "新增一台設備": "新增一台設備", "阳春面": "陽春麵", "意大利面": "義大利麵", "萝卜糕": "蘿蔔糕", "請讓這台手機一直開著": "請讓這台手機一直開著", "烧肉蛋饭团": "燒肉蛋飯糰", "而且两台手机连在同一个": "而且兩台手機連在同一個", "复制回应码": "複製回應碼", "更改后这台设备会重新载入": "更改後這台設備會重新載入", "分钟后": "分鐘後", "各组合并计算": "各組合併計算", "台灣啤酒": "台灣啤酒", "乌龙面": "烏龍麵", "特制备注": "特製備註", "這台加入主機": "這台加入主機", "台设备": "台設備", "每台手機自己記住": "每台手機自己記住", "這台設備的角色": "這台設備的角色", "更改後這台設備會重新載入": "更改後這台設備會重新載入", "豆干": "豆乾", "订单上的付款字段": "訂單上的付款欄位", "牛肉面店模板": "牛肉麵店模板", "红烧牛肉面": "紅燒牛肉麵", "这台手机的": "這台手機的", "已复制": "已複製", "海鲜炒面": "海鮮炒麵", "张制作中": "張製作中", "面茶红茶拿铁": "麵茶紅茶拿鐵", "第一次在这台手机打开时需要输入一次": "第一次在這台手機打開時需要輸入一次", "饭团": "飯糰", "包含还在制作中的": "包含還在製作中的", "复制邀请码": "複製邀請碼", "资料只存在这台主机的浏览器里": "資料只存在這台主機的瀏覽器裡", "干面": "乾麵", "网络": "網路", "设置": "設定", "老板": "老闆", "登录": "登入", "默认": "預設", "支持": "支援", "重复": "重複", "铁板面": "鐵板麵", "屏幕": "螢幕", "信息": "訊息", "质量": "品質", "软件": "軟體", "硬件": "硬體", "程序": "程式", "全屏": "全螢幕", "缓存": "快取", "刷新": "重新整理", "数据": "資料", "扫描": "掃描", "注销": "登出", "面茶": "麵茶", "肉丝面": "肉絲麵", "细面": "細麵", "宽面": "寬麵", "黄面": "黃麵", "油面": "油麵", "意面": "意麵", "面线": "麵線", "里脊": "里脊", "后台": "後台"};
 
   /* ---------- 预计等候时间 ---------- */
   function etaBase() { return Number(shop.eta) >= 0.5 ? Number(shop.eta) : ETA_DEF; }
