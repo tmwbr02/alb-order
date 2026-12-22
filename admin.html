@@ -3805,17 +3805,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej({ code: "timeout" }); }, ms); })]);
   }
+  var ownerLegacy = false;
   async function ownerCheck() {
     if (!ownerMode()) { ownerKnown = true; ownerIs = false; renderOwnerHint(); return false; }
     try { var s = await withTimeout(getFdb().doc(ownerPre() + "owners/" + authUid).get(), 8000); ownerIs = !!s.exists; ownerKnown = true; }
-    catch (e) { ownerKnown = false; }
+    catch (e) { ownerKnown = false; if (e && e.code === "permission-denied") ownerLegacy = true; }
     renderOwnerHint();
     if (ownerIs) ownerWatch();
     return ownerIs;
   }
   function renderOwnerHint() {
     var h = $("#owner-hint"); if (!h) return;
-    if (!ownerMode() || !ownerKnown) { h.hidden = true; return; }
+    if (!ownerMode() || !ownerKnown || ownerLegacy) { h.hidden = true; return; }
     h.hidden = false;
     h.innerHTML = ownerIs
       ? "👑 这台是<b>老板装置</b>。"
@@ -3826,7 +3827,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   async function ownerLogin(pw) {
     var f = getFdb(), pre = ownerPre(), h = await pwProof(pw);
     var me = null;
-    try { me = await withTimeout(f.doc(pre + "owners/" + authUid).get(), 8000); } catch (e) { return "net"; }
+    /* 读自己的老板登记一定被允许；被拒绝代表资料库还是旧版规则（还没发布新规则）→ 照旧用管理者密码。 */
+    try { me = await withTimeout(f.doc(pre + "owners/" + authUid).get(), 8000); } catch (e) { return e && e.code === "permission-denied" ? "legacy" : "net"; }
     if (me.exists) {
       var sec = null;
       try { sec = await withTimeout(f.doc(pre + "secret/owner").get(), 8000); } catch (e) { return "net"; }
@@ -4537,7 +4539,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var go = $("#admin-pw-go"); go.disabled = true; perr.hidden = true;
         ownerLogin(pw).then(function (r) {
           go.disabled = false;
-          if (r === "ok" || r === "claimed") {
+          if (r === "ok" || r === "claimed" || (r === "legacy" && pw === adminPw)) {
             unlockAdminNow();
             if (r === "claimed") showToast("这台已设为老板装置 👑", false, false, 3000);
           } else {
@@ -4721,8 +4723,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       /* 顺序很重要：先登记员工装置、再成为老板装置（这时还没有加入码和店家资料），
          再存密码杂凑与员工加入码，最后才写店家资料。 */
       await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now(), kind: devKind(), os: devOs() });
-      await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "create" });
-      await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(a1, code), at: Date.now() });
+      var oldRules = false;
+      try { await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "create" }); }
+      catch (e) { if (e && e.code === "permission-denied") oldRules = true; else throw e; }
+      /* 资料库还是旧版规则：照旧把管理者密码存在 config/admin；发布新规则后第一次登录后台会自动升级成老板装置。 */
+      if (oldRules) await gateFdb.doc(pre + "config/admin").set({ pw: a1, updatedAt: Date.now() });
+      else await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(a1, code), at: Date.now() });
       await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
       saveKey(nk);
       await gateFdb.doc(pre + "config/shop").set({ name: name, cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "free", wiz: "todo", setup: true, updatedAt: Date.now() });
@@ -4759,9 +4765,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       var nk = genKey();
       var oldAdmin = ADMIN_PASSWORD;
       try { var oa = await gateFdb.doc("config/admin").get(); if (oa.exists && oa.data() && /^\d{4,12}$/.test(String(oa.data().pw || ""))) oldAdmin = String(oa.data().pw); } catch (e) {}
+      var oldRules = false;
       try {
         await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now(), kind: devKind(), os: devOs() });
-        await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "migrate" });
       } catch (e) {
         /* 上次转移做到一半：如果这台已经是老板装置，就沿用原本的员工加入码继续 */
         var mine = await gateFdb.doc(pre + "owners/" + authUid).get().catch(function () { return null; });
@@ -4769,15 +4775,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var jk = await gateFdb.doc(pre + "secret/join").get().catch(function () { return null; });
         if (jk && jk.exists && jk.data() && jk.data().key) nk = String(jk.data().key);
       }
-      await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(oldAdmin, code), at: Date.now() });
+      try { await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "migrate" }); }
+      catch (e) { if (e && e.code === "permission-denied") oldRules = true; else throw e; }
+      /* 资料库还是旧版规则：照旧复制 config/admin；发布新规则后第一次登录后台会自动升级成老板装置。 */
+      if (!oldRules) await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(oldAdmin, code), at: Date.now() });
       await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
       saveKey(nk);
-      var n = 0, hasShop = false, hasAdmin = true;
+      var n = 0, hasShop = false, hasAdmin = !oldRules;
       var cols = ["config", "soldout", "meta", "orders"];
       for (var ci = 0; ci < cols.length; ci++) {
         var cn = cols[ci];
         var snap = await gateFdb.collection(cn).get();
-        var docs = snap.docs.filter(function (d) { return !(cn === "config" && (d.id === "moved" || d.id === "admin")); });
+        var docs = snap.docs.filter(function (d) { return !(cn === "config" && (d.id === "moved" || (!oldRules && d.id === "admin"))); });
         for (var i = 0; i < docs.length; i += 400) {
           var b = gateFdb.batch();
           docs.slice(i, i + 400).forEach(function (d) {
@@ -4789,7 +4798,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           prog("正在搬资料…已完成 " + n + " 笔");
         }
       }
-      if (!hasAdmin) await gateFdb.doc(pre + "config/admin").set({ pw: ADMIN_PASSWORD, updatedAt: Date.now() });
+      if (!hasAdmin) await gateFdb.doc(pre + "config/admin").set({ pw: oldAdmin, updatedAt: Date.now() });
       if (!hasShop) await gateFdb.doc(pre + "config/shop").set({ name: "小笼包", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "pro", setup: true, updatedAt: Date.now() });
       await gateFdb.doc("config/moved").set({ code: code, at: Date.now() });
       try { localStorage.setItem("xlb-store", code); localStorage.removeItem("xlbShopOK"); } catch (e) {}
