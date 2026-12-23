@@ -1,0 +1,11 @@
+{
+  "name": "alb-order-tests",
+  "private": true,
+  "description": "攤車訂單的自動測試：在本機模擬 Firebase，不會碰到正式資料",
+  "scripts": {
+    "emu": "cp ../firestore.rules . && firebase emulators:start --project order-system-6d061 --only firestore,auth",
+    "test": "node flow.js && node numbers.js && node offline.js && node rollover.js && node legacy.js && node screens.js",
+    "perf": "node perf.js"
+  },
+  "devDependencies": { "firebase": "^10.12.2", "firebase-tools": "*", "playwright": "*" }
+}
