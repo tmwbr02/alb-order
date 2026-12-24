@@ -845,6 +845,11 @@ body.role-admin #v-admin .titles .back { display: none; }
     </div>
   </header>
   <p class="banner" id="admin-deny" hidden></p>
+  <div class="card stack" id="legacy-card" hidden>
+    <h3>这台登入的是旧版店家</h3>
+    <p class="note">转移成正式店家后，菜单、设定、订单纪录会一起搬过去，旧的客人 QR 码也会自动转到新店。旧资料不会被删除。</p>
+    <button type="button" class="send" data-act="mig-open">开始转移</button>
+  </div>
   <form class="card login" id="admin-login" hidden autocomplete="off">
     <h3>管理者登录</h3>
     <p class="note" id="owner-hint" hidden></p>
@@ -1036,10 +1041,13 @@ body.role-admin #v-admin .titles .back { display: none; }
     <button type="button" class="btn-sm" id="gate-oldbtn" data-act="gate-old">我是原本的小笼包店（旧版资料转移）</button>
     <div id="gate-old" class="stack" hidden>
       <p class="note">把旧版（只用店家密码登入的版本）的菜单、设定、语音规则、订单纪录，整个搬到一个正式店家，代码固定是 <b>XLB88888</b>（后面再加 6 码员工加入码）。旧资料不会被删除。管理者密码和原本一样。</p>
+      <p class="note"><b>请在没有营业的时候做，搬完之前不要关掉这个画面。</b></p>
+      <p class="note" id="gate-mignow" hidden></p>
       <label class="fld"><span>旧版的店家密码</span><input class="inp" id="gate-oldpw" type="password" inputmode="numeric" maxlength="12" autocomplete="off"></label>
       <p class="err" id="gate-oerr" hidden></p>
       <p class="note" id="gate-oprog" hidden></p>
       <button type="button" class="send" id="gate-migrate" data-act="gate-migrate">转移成正式店家</button>
+      <button type="button" class="ghost" id="gate-migcancel" data-act="mig-cancel" hidden>先不要转移</button>
     </div>
     <div id="gate-create" class="stack" hidden>
       <p class="note">建立后会得到一组「店家代码」，请抄下来（员工的手机输入它就能加入）。</p>
@@ -3735,8 +3743,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         var q = await withTimeout(f.collection(pre + col).limit(300).get({ source: "server" }), 20000);
         var ds = q.docs.filter(function (d) { return d.id !== keep; });
         if (!ds.length) return;
-        var b = f.batch(); ds.forEach(function (d) { b.delete(d.ref); });
-        await withTimeout(b.commit(), 20000);
+        /* 每批 20 笔、5 批同时送，理由和旧版资料转移一样 */
+        for (var k = 0; k < ds.length; k += 100) await Promise.all([0, 20, 40, 60, 80].map(function (o) {
+          var part = ds.slice(k + o, k + o + 20); if (!part.length) return null;
+          var b = f.batch(); part.forEach(function (d) { b.delete(d.ref); });
+          return withTimeout(b.commit(), 20000);
+        }));
         n += ds.length; killMsg = "正在删除…已删除 " + n + " 笔"; renderKill();
       }
     };
@@ -4552,8 +4564,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("#gate-create").hidden = false; $("#gate-join").hidden = true; t.hidden = true;
     } else if (act === "gate-make") {
       gateMake();
-    } else if (act === "gate-go") {
+    } else if (act === "gate-go" || act === "mig-cancel") {
+      if (location.hash === "#migrate") location.hash = "#";
       location.reload();
+    } else if (act === "mig-open") {
+      location.hash = "#migrate";
     } else if (act === "board-sound") {
       boardSound();
     } else if (act === "board-full") {
@@ -4744,7 +4759,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     else if (pick) closePick();
     else if (!$("#sheet").hidden) closeSheet();
   });
-  window.addEventListener("hashchange", function () { closePay(); route(); });
+  window.addEventListener("hashchange", function () { if (!MODE_CLAUDE && location.hash === "#migrate") { location.reload(); return; } closePay(); route(); });
 
   /* ---------- 启动 ---------- */
   function finishInit() {
@@ -4770,6 +4785,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
       return;
     }
+    $("#legacy-card").hidden = !(APP_ROLE === "admin" && !storeId && netCfg.mode === "online");
     var cfg = FIREBASE_CONFIG || {};
     if (!cfg.apiKey || !window.firebase) { finishInit(); return; }
     var fdb0 = getFdb();
@@ -4926,6 +4942,30 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
      旧的客人 QR 码自动转到新店；旧版员工设备会看到「已升级」请改输入新代码。
      之后其他新建立的店（包括别家小笼包店）都是随机代码，不会和这个重复。 */
   var LEGACY_CODE = "XLB88888";
+  /* 顺序：先搬订单、流水号、售完、菜单和其他设定，最后才把店家资料、员工加入码、老板密码和旧位置的记号「一次」写进去。
+     所以中途断线时新店还没开张，旧店照常能用，再按一次就从头补齐；不会停在搬一半又不能重来的状态。
+     每批 20 笔、5 条同时搬：资料库规则对一次写入能查名单的次数有上限，批次小一点才一定过得了。 */
+  async function migCopy(jobs, onDone) {
+    async function lane() {
+      while (jobs.length) {
+        var part = jobs.splice(0, 20), b = gateFdb.batch();
+        part.forEach(function (j) { b.set(gateFdb.doc(j.to), j.v); });
+        try { await withTimeout(b.commit(), 30000); } catch (e) { jobs.length = 0; throw e; }
+        onDone(part.length);
+      }
+    }
+    await Promise.all([lane(), lane(), lane(), lane(), lane()]);
+  }
+  function openMigrate(saved) {
+    ["#gate-join", "#gate-form hr", "#gate-newbtn", "#gate-oldbtn", "#gate-create"].forEach(function (q) { var x = $(q); if (x) x.hidden = true; });
+    var h2 = $("#gate-form h2"); if (h2) h2.textContent = "旧版资料转移";
+    if (saved && saved !== "-") {
+      var sk = ""; try { sk = localStorage.getItem("xlb-key") || ""; } catch (e) {}
+      gateSay("#gate-mignow", "这台现在登入的是另一家店：" + saved + (sk ? "-" + sk : "") + "。转移后会换成小笼包店，要回来时请输入这组代码，先抄下来。");
+    }
+    $("#gate-old").hidden = false; $("#gate-migcancel").hidden = false; $("#gate").hidden = false;
+    loadFirebaseThen(function () { gateFdb = gateFirebase(); signIn(); });
+  }
   async function gateMigrate() {
     var pw = $("#gate-oldpw").value.trim(), btn = $("#gate-migrate");
     var prog = function (t) { gateSay("#gate-oprog", t); };
@@ -4934,64 +4974,70 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!gateFdb) gateFdb = gateFirebase();
     if (!gateFdb) { gateSay("#gate-oerr", "没有连上网络，无法转移。请检查网络后再试。"); return; }
     btn.disabled = true;
-    try {
-      await signIn();
-      if (!authUid) throw { message: "无法登入资料库" };
-      var code = LEGACY_CODE, pre = "stores/" + code + "/";
-      var ex = await gateFdb.doc(pre + "config/shop").get();
-      if (ex.exists && ex.data() && ex.data().setup) {
-        gateSay("#gate-oerr", "原本的小笼包店已经转移过了，代码是 " + code + "-（后 6 码）。请在已转移的手机打开后台端 →「店家设置」查看完整代码，再从上面输入。");
-        btn.disabled = false; return;
-      }
-      prog("正在建立店家 " + code + "…");
-      var nk = genKey();
-      var oldAdmin = ADMIN_PASSWORD;
-      try { var oa = await gateFdb.doc("config/admin").get(); if (oa.exists && oa.data() && /^\d{4,12}$/.test(String(oa.data().pw || ""))) oldAdmin = String(oa.data().pw); } catch (e) {}
-      var oldRules = false;
-      try {
-        await gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now(), kind: devKind(), os: devOs() });
-      } catch (e) {
-        /* 上次转移做到一半：如果这台已经是老板装置，就沿用原本的员工加入码继续 */
-        var mine = await gateFdb.doc(pre + "owners/" + authUid).get().catch(function () { return null; });
-        if (!mine || !mine.exists) throw e;
-        var jk = await gateFdb.doc(pre + "secret/join").get().catch(function () { return null; });
-        if (jk && jk.exists && jk.data() && jk.data().key) nk = String(jk.data().key);
-      }
-      try { await gateFdb.doc(pre + "owners/" + authUid).set({ at: Date.now(), kind: devKind(), os: devOs(), by: "migrate" }); }
-      catch (e) { if (e && e.code === "permission-denied") oldRules = true; else throw e; }
-      /* 资料库还是旧版规则：照旧复制 config/admin；发布新规则后第一次登录后台会自动升级成老板装置。 */
-      if (!oldRules) await gateFdb.doc(pre + "secret/owner").set({ h: await pwProof(oldAdmin, code), at: Date.now() });
-      await gateFdb.doc(pre + "secret/join").set({ key: nk, at: Date.now() });
-      saveKey(nk);
-      var n = 0, hasShop = false, hasAdmin = !oldRules;
-      var cols = ["config", "soldout", "meta", "orders"];
-      for (var ci = 0; ci < cols.length; ci++) {
-        var cn = cols[ci];
-        var snap = await gateFdb.collection(cn).get();
-        var docs = snap.docs.filter(function (d) { return !(cn === "config" && (d.id === "moved" || (!oldRules && d.id === "admin"))); });
-        for (var i = 0; i < docs.length; i += 400) {
-          var b = gateFdb.batch();
-          docs.slice(i, i + 400).forEach(function (d) {
-            var v = d.data() || {};
-            if (cn === "config" && d.id === "shop") { hasShop = true; v = Object.assign({}, v, { setup: true, plan: v.plan === "free" ? "free" : "pro", updatedAt: Date.now() }); }
-            b.set(gateFdb.doc(pre + cn + "/" + d.id), v); n++;
-          });
-          await b.commit();
-          prog("正在搬资料…已完成 " + n + " 笔");
-        }
-      }
-      if (!hasAdmin) await gateFdb.doc(pre + "config/admin").set({ pw: oldAdmin, updatedAt: Date.now() });
-      if (!hasShop) await gateFdb.doc(pre + "config/shop").set({ name: "小笼包", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "", plan: "pro", setup: true, updatedAt: Date.now() });
-      await gateFdb.doc("config/moved").set({ code: code, at: Date.now() });
+    var code = LEGACY_CODE, pre = "stores/" + code + "/", n = 0, nOrd = 0;
+    /* 一律直接问资料库，不用手机里的暂存：断网时宁可停下来，也不要把「读不到」当成「没有资料」 */
+    var ask = function (ref) { return withTimeout(ref.get({ source: "server" }), 45000); };
+    var maybe = function (ref) { return ask(ref).catch(function (e) { if (e && e.code === "permission-denied") return null; throw e; }); };
+    var has = function (x) { return !!(x && x.exists && x.data()); };
+    var finish = function (key) {
+      saveKey(key);
       try { localStorage.setItem("xlb-store", code); localStorage.removeItem("xlbShopOK"); } catch (e) {}
       prog("");
-      $("#gate-old").hidden = true; $("#gate-create").hidden = true; $("#gate-done").hidden = false;
-      $("#gate-code").textContent = code + "-" + nk;
-      $("#gate-donenote").textContent = "原本的菜单、设定、订单纪录都搬过来了（共 " + n + " 笔），管理者密码和原本一样。请现在抄下或截图这组代码；员工的手机打开「使用者端」输入它就能加入。";
+      ["#gate-old", "#gate-create", "#gate-join"].forEach(function (q) { $(q).hidden = true; });
+      $("#gate-done").hidden = false;
+      $("#gate-code").textContent = code + "-" + key;
+      $("#gate-donenote").textContent = (n ? "原本的菜单、设定、订单纪录都搬过来了（共 " + n + " 笔，其中订单 " + nOrd + " 张）。" : "这家店之前已经转移好了。") + "管理者密码和原本一样，进后台后请到「密码」换一组新的。请现在抄下或截图这组代码；员工的手机打开「使用者端」输入它就能加入。";
+    };
+    try {
+      prog("正在连线…");
+      await signIn();
+      if (!authUid) throw { message: "无法登入资料库" };
+      var moved = has(await ask(gateFdb.doc("config/moved")));
+      var mine = has(await maybe(gateFdb.doc(pre + "owners/" + authUid)));
+      var jk = await maybe(gateFdb.doc(pre + "secret/join")), nk = has(jk) && jk.data().key ? String(jk.data().key) : "";
+      if (moved) {
+        if (nk) { finish(nk); return; }
+        prog(""); btn.disabled = false; $("#gate-join").hidden = false;
+        gateSay("#gate-oerr", "原本的小笼包店已经转移过了，代码是 " + code + "-（后 6 码）。请在已转移的手机打开后台端 →「店家设置」查看完整代码，再从上面输入。");
+        return;
+      }
+      prog("正在建立店家 " + code + "…");
+      var oa = await ask(gateFdb.doc("config/admin"));
+      var oldAdmin = has(oa) && /^\d{4,12}$/.test(String(oa.data().pw || "")) ? String(oa.data().pw) : ADMIN_PASSWORD;
+      var proof = await pwProof(oldAdmin, code), oldRules = false;
+      if (!nk) nk = genKey();
+      if (!mine) {
+        try { await withTimeout(gateFdb.doc(pre + "staff/" + authUid).set({ key: nk, at: Date.now(), kind: devKind(), os: devOs() }), 30000); }
+        catch (e) { throw e && e.code === "permission-denied" ? { half: true } : e; }
+        /* 资料库还是旧版规则时没有「老板装置」：照旧搬 config/admin，发布新规则后第一次登录后台会自动升级 */
+        try { await withTimeout(gateFdb.doc(pre + "owners/" + authUid).set({ proof: proof, at: Date.now(), kind: devKind(), os: devOs(), by: "migrate" }), 30000); }
+        catch (e) { if (e && e.code === "permission-denied") oldRules = true; else throw e; }
+      }
+      prog("正在读取旧资料…");
+      var cols = ["orders", "meta", "soldout", "config"], jobs = [], shopOld = null;
+      for (var ci = 0; ci < cols.length; ci++) {
+        var cn = cols[ci], snap = await ask(gateFdb.collection(cn));
+        if (cn === "orders") nOrd = snap.docs.length;
+        snap.docs.forEach(function (d) {
+          if (cn === "config" && d.id === "shop") shopOld = d.data() || {};
+          else if (cn !== "config" || (d.id !== "moved" && d.id !== "admin")) jobs.push({ to: pre + cn + "/" + d.id, v: d.data() || {} });
+        });
+      }
+      var total = jobs.length + 1, done = 0;
+      await migCopy(jobs, function (k) { done += k; prog("正在搬资料…" + done + " / " + total + " 笔"); });
+      var now = Date.now(), fin = gateFdb.batch();
+      if (oldRules) fin.set(gateFdb.doc(pre + "config/admin"), { pw: oldAdmin, updatedAt: now });
+      else fin.set(gateFdb.doc(pre + "secret/owner"), { h: proof, at: now });
+      fin.set(gateFdb.doc(pre + "secret/join"), { key: nk, at: now });
+      fin.set(gateFdb.doc(pre + "config/shop"), Object.assign({ name: "小笼包", cur: "TWD", pay: [], qlim: 35, qcap: 150, skin: "default", qopen: false, qfrom: "", qto: "" }, shopOld || {}, { setup: true, plan: shopOld && shopOld.plan === "free" ? "free" : "pro", updatedAt: now }));
+      fin.set(gateFdb.doc("config/moved"), { code: code, at: now });
+      await withTimeout(fin.commit(), 30000);
+      n = total; finish(nk);
     } catch (e) {
-      prog("");
-      gateSay("#gate-oerr", "转移没有完成（" + (e && (e.code || e.message) || "网络问题") + "）。请检查网络后再按一次，已搬过的资料会被覆盖，不会重复。");
-      btn.disabled = false;
+      prog(""); btn.disabled = false;
+      gateSay("#gate-oerr", e && e.half
+        ? "上次的转移只做到一半，是在另一台装置或另一个浏览器做的。请用当时那一台、同一个浏览器再按一次。"
+        : "转移没有完成（" + (e && (e.code || e.message) || "网络问题") + "）。旧资料都还在，请检查网络后再按一次，会从头补齐，不会重复。");
     }
   }
   /* 旧版单店设备：资料已经转移的话，客人画面自动转到新店；员工设备请改输入新代码。 */
@@ -5017,6 +5063,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $("#gate-form").addEventListener("submit", async function (e) {
       e.preventDefault();
       var raw = $("#gate-pw").value.trim();
+      if (!raw && !$("#gate-old").hidden && $("#gate-oldpw").value.trim()) { if (!$("#gate-migrate").disabled) gateMigrate(); return; }
       if (!raw) return;
       if (raw === SHOP_PASSWORD) {
         try { localStorage.setItem("xlb-store", "-"); localStorage.setItem("xlbShopOK", "1"); } catch (err) {}
@@ -5043,6 +5090,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (/^#(?:cust|queue|board)/.test(location.hash) && !(function () { try { return localStorage.getItem("xlb-store"); } catch (e) { return ""; } })()) { storeId = ""; loadFirebaseThen(startApp); return; }
     var saved = null, legacy = false;
     try { saved = localStorage.getItem("xlb-store"); legacy = localStorage.getItem("xlbShopOK") === "1"; } catch (e) {}
+    /* 直接打开「旧版资料转移」的连结 admin.html#migrate：这台已经登入旧店或别家店也能用 */
+    if (location.hash === "#migrate") {
+      if (APP_ROLE === "staff") { location.replace("admin.html#migrate"); return; }
+      if (saved !== LEGACY_CODE) { openMigrate(saved); return; }
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    }
     if (saved === "-" || (!saved && legacy)) { storeId = ""; loadFirebaseThen(startApp); return; }
     if (saved) { storeId = saved; loadFirebaseThen(startApp); return; }
     $("#gate").hidden = false;
